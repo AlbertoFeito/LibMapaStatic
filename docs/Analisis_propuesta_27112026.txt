@@ -1,0 +1,118 @@
+Emitido: sábado 28-11-2026 14:18 (hora del sistema)
+
+ANÁLISIS DE LA PROPUESTA DEL 27/11/2026
+=======================================
+Documento analizado: "Petición de mejoras en MapTarget: visibilidad, borrado de atributos,
+traza y caja del formulario por objetivo" (27/11/2026 23:38).
+Análisis contra el código de libmapa / LibMapaStatic. Sin cambios de código.
+
+EN RESUMEN: los cuatro puntos son viables y de coste bajo. En el punto 2.4 hay un fallo
+de partida que cambiaría el aspecto de todas las apps, y en 2.1 y 2.3 hay un par de
+huecos por cerrar antes de implementar.
+
+
+## 2.1 Visibilidad por objetivo (MapTarget::visible)
+
+La propuesta es correcta y encaja con lo que hay. Hoy solo existe setTargetsVisible (la
+capa entera, MapWidget.cpp:2310) y el filtro, que targetAt y el culling consultan en
+MapView.cpp:396 y TargetLayer.cpp:147. Un flag por objetivo se comprueba en esos mismos
+sitios:
+
+- Culling del dibujo (TargetLayer::draw, pasada 1). Saltándolo ahí, el objetivo no se
+  agrupa, no se dibuja y el proveedor de símbolos no se invoca, que es lo que piden los
+  puntos 2, 3 y 6.
+- targetAt: un if más junto al del filtro.
+- Etiquetas y clusterAt: salen solas, porque se construyen de lo que se dibujó.
+
+Cosas que la propuesta no dice y hay que decidir:
+
+1. El historial del objetivo resaltado se dibuja fuera del culling (TargetLayer.cpp:208).
+   Un objetivo oculto y seleccionado seguiría dibujando su recorrido.
+   Propuesta: ocultar un objetivo le quita el resaltado.
+2. Anillos y marcaciones que cuelgan de un objetivo oculto, y las líneas de alerta CPA, se
+   dibujan por posición, no por el objetivo. ¿Se ocultan con él? La propuesta dice que las
+   alertas CPA siguen contando, pero no si se ven.
+3. addTarget reemplaza todo el MapTarget. Si la app vuelve a darlo de alta con un struct
+   nuevo, visible vuelve a true. Es el mismo caso que labelOffset; en el cambio de
+   pantalla, la app debe llevar el flag en el MapTarget que guarda.
+
+
+## 2.2 Borrar un atributo (removeTargetAttribute)
+
+Sí, y es trivial (una línea en TargetModel más el aviso). Su argumento se sostiene, con un
+matiz: hoy se puede hacer target(id) -> quitar la clave -> addTarget(t), y no se pierde el
+historial. Pero addTarget reevalúa zonas y proximidad y pisa la hora de la última
+actualización, que afecta a la velocidad estimada. No es limpio, y el método nuevo lo evita.
+
+
+## 2.3 Traza por objetivo (std::optional<int> trailLength)
+
+Viable, pero con un matiz importante:
+
+- "Sin traza" ya existe por objetivo: es MapTarget::trailVisible, que drawTarget respeta
+  (TargetLayer.cpp:447). Lo único nuevo es la LONGITUD.
+- La traza se guarda recortada por el límite global (podarTraza, TargetModel.cpp:16-27),
+  no solo se dibuja así. Para que mande el valor propio hay que usar
+  trailLength.value_or(global) al añadir y al podar, y también donde hoy el global en 0
+  corta del todo (líneas 85 y 117).
+- Si se amplía por encima de lo guardado (por ejemplo, de 100 a 500), los puntos anteriores
+  ya se perdieron. Se pueden reconstruir desde el historial, como hace setHistory, o crecer
+  desde ahora. Hay que decidir cuál.
+- Es coherente con la afirmación 5: la traza no afecta al historial.
+
+Un detalle menor: setTargetTrailLength(int) y setTargetTrailLength(id, int) serían dos
+sobrecargas por número de argumentos. Es legal, pero fácil de confundir.
+
+
+## 2.4 Caja del formulario por objetivo: aquí hay un fallo en las premisas
+
+La propuesta parte de que hoy los formularios tienen "fondo blanco semitransparente, sin
+borde, sin halo". NO es así:
+
+- Hoy el formulario de un objetivo NO tiene caja. Solo lleva un halo fijo: blanco, alfa 200,
+  1 px, hecho con 8 pasadas de texto (TargetLayer.cpp:631-635). La única caja es el marco
+  del formulario agarrado.
+- Si TargetLabelBox nace con background = QColor(255, 255, 255, 190) y haloColor inválido,
+  todas las apps existentes verían una caja que no tenían y perderían el halo que sí tenían.
+  Eso contradice "nula ruptura".
+- setLabelBoxStyle NO se aplica hoy a los formularios de objetivos (solo a anillos,
+  marcaciones, cuadrícula y a los rótulos de proximidad). Si el global pasara a mandar sobre
+  los objetivos, quien lo haya puesto para la cuadrícula vería de pronto cajas en sus
+  objetivos.
+
+Lo que propongo:
+
+- Reutilizar LabelBoxStyle (MapTypes.h), que ya tiene exactamente esos cinco campos, en vez
+  de una struct nueva. Allí un color inválido significa "el de siempre", que es la semántica
+  que hace falta.
+- Por defecto, lo de hoy: fondo inválido o alfa 0 = sin caja; halo inválido = el halo blanco
+  de siempre; halo con alfa 0 = sin halo. Es distinto de FeatureStyle (donde inválido = sin
+  halo), y hay que documentarlo.
+- El global no se aplica a los objetivos. Para tener un valor por defecto, un
+  setDefaultTargetLabelBox, con el mismo patrón que ya existe en setDefaultTargetLabelOffset:
+  valor por defecto global y uno propio por objetivo.
+- El dibujo reutiliza LabelPaint (la caja y el borde), y el halo de contorno necesita una
+  función nueva para texto por segmentos, porque el formulario se pinta trozo a trozo. La
+  caja del ratón (m_labelBoxes) no cambia.
+
+
+## Orden y alcance
+
+Los cuatro caben en un solo PR, uno por commit: 2.2 (trivial), 2.1, 2.3 y 2.4, con tests y
+bitácora como siempre. Ninguno cambia el rendimiento del camino de actualización
+(updateTarget sigue siendo O(1)); 2.1 incluso lo reduce al saltar el dibujo.
+
+
+## Decisiones que necesito
+
+1. 2.4: ¿te parece bien reutilizar LabelBoxStyle con "inválido = como siempre" y un
+   setDefaultTargetLabelBox en lugar de que el global mande?
+   RESPUESTA: ______________________________________________________________
+
+2. 2.1: ¿un objetivo oculto oculta también sus anillos, marcaciones y líneas CPA? ¿Y pierde
+   el resaltado?
+   RESPUESTA: ______________________________________________________________
+
+3. 2.3: al ampliar la traza de un objetivo, ¿se reconstruye desde el historial o crece desde
+   ese momento?
+   RESPUESTA: ______________________________________________________________
