@@ -144,6 +144,8 @@ void TargetLayer::draw(QCPPainter *painter)
     for (const TargetModel::Entry &e : m_model->entries()) {
         if (!e.target.position.isValid())
             continue;
+        if (!e.target.visible)
+            continue;                          // oculto a mano: ni se dibuja ni se agrupa
         if (!m_filterDim && m_filteredOut.contains(e.target.id))
             continue;                          // oculto por el filtro de la app
         const QPointF pos = screenPos(e.target.position);
@@ -210,7 +212,7 @@ void TargetLayer::draw(QCPPainter *painter)
     // objetivo este fuera de pantalla, su recorrido (y su origen) puede cruzarla.
     if (m_historyVisible && m_selected >= 0) {
         const auto it = m_model->entries().constFind(m_selected);
-        if (it != m_model->entries().constEnd())
+        if (it != m_model->entries().constEnd() && it->target.visible)
             drawHistory(painter, *it);
     }
 
@@ -325,6 +327,10 @@ void TargetLayer::drawProximity(QPainter *painter) const
         const auto ia = m_model->entries().constFind(l.a);
         const auto ib = m_model->entries().constFind(l.b);
         if (ia == m_model->entries().constEnd() || ib == m_model->entries().constEnd())
+            continue;
+        // Con un extremo oculto no se dibuja por donde se cruzan (la alerta sigue en
+        // proximityAlerts y en sus senales: solo se silencia el dibujo).
+        if (!ia->target.visible || !ib->target.visible)
             continue;
         const QPointF pa = screenPos(ia->target.position);
         const QPointF pb = screenPos(ib->target.position);
@@ -625,16 +631,21 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
 
         const QColor porDefecto = (selected || agarrado) ? m_labelSelectionColor
                                                          : QColor(Qt::black);
+        const QColor halo = t.labelHaloColor.value_or(QColor(255, 255, 255, 200));
         double y = caja.top() + fm.ascent();
         for (const QVector<Trozo> &fila : filas) {
             for (const Trozo &trozo : fila) {
                 const QPointF a(caja.left() + trozo.x, y);
-                // Un halo claro detras del texto para que se lea sobre el mapa.
-                painter->setPen(QPen(QColor(255, 255, 255, 200)));
-                for (int dx = -1; dx <= 1; ++dx)
-                    for (int dy = -1; dy <= 1; ++dy)
-                        if (dx || dy)
-                            painter->drawText(a + QPointF(dx, dy), trozo.texto);
+                // Un halo detras del texto para que se lea sobre el mapa: blanco
+                // semitransparente de siempre o el color propio del objetivo (alfa 0 =
+                // sin halo). El mismo color para todos los segmentos del formulario.
+                if (halo.alpha() > 0) {
+                    painter->setPen(QPen(halo));
+                    for (int dx = -1; dx <= 1; ++dx)
+                        for (int dy = -1; dy <= 1; ++dy)
+                            if (dx || dy)
+                                painter->drawText(a + QPointF(dx, dy), trozo.texto);
+                }
                 painter->setPen(trozo.color.isValid() ? trozo.color : porDefecto);
                 painter->drawText(a, trozo.texto);
             }

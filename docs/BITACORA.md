@@ -7720,3 +7720,59 @@ el fallo de Qt 5 aquí** (el contenedor solo tiene Qt 6): lo confirmará el CI. 
 la que encaja con los dos fallos, pero es una deducción.
 
 **Estado: corregido; pendiente de que el CI de Qt 5 lo confirme.**
+
+## 192. `MapTarget` por objetivo: ocultar, traza propia, halo del rótulo y quitar un atributo
+
+Cuatro peticiones de la misma app de seguimiento (propuesta del 27/11), con las decisiones del equipo
+sobre el análisis. Ninguna cambia nada por defecto: los campos nuevos nacen «sin fijar».
+
+**`MapTarget::visible` / `setTargetVisible` / `isTargetVisible`.** Hasta ahora solo había
+`setTargetsVisible` (la capa entera) y el filtro, que es una *vista* por criterios, no una propiedad
+de un objetivo. Oculto, un objetivo no se dibuja (se salta en el culling de `TargetLayer`, antes de
+agrupar y de llamar al proveedor de símbolos), no sale en `targetAt` ni en `hitTest`, y sus **anillos y
+marcaciones** y las **líneas de alerta CPA** donde es extremo tampoco se dibujan (`RangeLayer::resolve`
+devuelve una posición inválida, como cuando el objetivo no existe). **Sigue** en zonas vigiladas, en la
+alerta CPA (que se sigue emitiendo: solo se silencia el dibujo), en `targets()`, `targetHistory()` y la
+exportación: ocultar no es borrar. Ocultar el objetivo resaltado le quita el resaltado y el formulario
+agarrado, con sus señales (`targetSelectionChanged(-1)`): si no, su historial, que se dibuja fuera del
+culling, seguiría a la vista. Manda sobre el filtro y se suma a `setTargetsVisible`. `updateTarget` no lo
+toca; un `addTarget` con un `MapTarget` nuevo lo repone a lo que traiga (como `labelOffset`).
+
+**`MapTarget::trailLength` / `setTargetTrailLengthFor` / `clearTargetTrailLengthFor` /
+`targetTrailLengthFor`.** «Sin traza» ya existía por objetivo (`trailVisible`); lo nuevo es la
+**longitud**. La traza se guardaba recortada por la global, así que no bastaba con dibujar menos: el
+modelo usa ahora `trailLength.value_or(global)` al añadir, podar y sembrar. La traza es una **vista del
+historial**: el valor propio manda solo para mostrar y no toca lo que se guarda (`setTargetHistoryLimit`,
+`setTargetHistoryMinDistance`). Al **ampliarla** (de 100 a 500) se reconstruye al momento con los últimos
+N puntos del historial (como `setHistory`), hasta la posición actual; con menos historial, los que haya, y
+si eso diera menos de lo que ya hay se conserva lo que hay. Nombres distintos a la global
+(`setTargetTrailLength(int)`) para no confundir sobrecargas.
+
+**`MapTarget::labelHaloColor` / `setTargetLabelHaloColor` / `clearTargetLabelHaloColor` /
+`targetLabelHaloColor`.** La propuesta original pedía una caja (fondo, borde, halo) con valores «como
+hoy»; el análisis mostró que hoy el formulario **no tiene caja**, solo un halo blanco fijo (alfa 200,
+1 px), así que el valor por defecto habría cambiado el aspecto de todas las apps. El problema real es más
+estrecho: un objetivo blanco con halo blanco no se lee. Se reduce a lo mínimo: el **color** del halo,
+`std::optional<QColor>` (sin fijar = el blanco de siempre; alfa 0 = sin halo). Se parametriza el halo
+existente (8 pasadas de texto); el grosor, la caja del ratón y `setLabelBoxStyle` (que no se aplica a los
+objetivos) no cambian. Un color inválido se rechaza. Si hiciera falta un halo por defecto, se añadiría
+`setDefaultTargetLabelHaloColor` con el patrón de `setDefaultTargetLabelOffset`.
+
+**`removeTargetAttribute`.** Quita la clave del mapa (el centinela `QVariant()` la dejaba y obligaba a
+comprobar `isValid()` en cada consumidor). `false` si el objetivo no existe o la clave no estaba;
+idempotente. La alternativa, `target(id)` → quitar → `addTarget(t)`, conserva el historial pero reevalúa
+zonas y proximidad y pisa la hora de la última actualización, que afecta a la velocidad estimada.
+
+**No se hizo (queda pendiente de decidir):** un objetivo oculto **no** oculta los sectores y círculos con
+dueño (`originTargetId`), solo sus anillos y marcaciones, como se pidió. Tampoco se expone la traza
+dibujada por `MapWidget`: los tests de la traza propia la comprueban en el modelo y, en el widget, por la
+imagen.
+
+**Documentación:** nueva guía `docs/CAMBIO_DE_PANTALLA.md` con todo lo que la app debe guardar y
+entregar en un cambio de pantalla y la secuencia, incluidos estos cambios.
+
+**Tests:** `perTargetFlagsAttributesAndTrailLength` (modelo), `perTargetVisibilityHaloAndTrail` y
+`removeTargetAttributeDropsTheKey` (widget). 33 tests.
+
+**Estado: hecho y probado en Qt 6; a la espera de la prueba en la app.**
+

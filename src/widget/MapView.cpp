@@ -391,8 +391,8 @@ qint64 MapView::targetAt(const QPoint &pixel, double tolPx) const
     for (auto it = m_targetModel->entries().constBegin();
          it != m_targetModel->entries().constEnd(); ++it) {
         const MapTarget &t = it->target;
-        if (!t.position.isValid())
-            continue;
+        if (!t.position.isValid() || !t.visible)
+            continue;                  // sin posicion, u oculto a mano (MapTarget::visible)
         if (m_targetLayer && (m_targetLayer->isFilteredOut(t.id)
                               || m_targetLayer->isClustered(t.id)))
             continue;                  // oculto por el filtro o dentro de un grupo

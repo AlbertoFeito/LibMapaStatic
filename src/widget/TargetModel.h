@@ -75,6 +75,34 @@ public:
      */
     bool setHistory(qint64 id, const QVector<TargetTrackPoint> &points);
 
+    /*!
+     * \brief Muestra u oculta UN objetivo (MapTarget::visible). false si no existe.
+     *
+     * Solo cambia el flag y avisa para repintar: no toca posicion, traza ni historial.
+     */
+    bool setVisible(qint64 id, bool visible);
+
+    /*!
+     * \brief Fija (o quita, con nullopt) la longitud PROPIA de la traza de un objetivo.
+     *
+     * Manda sobre la global (\ref trailMaxPoints) solo para lo que se dibuja: el
+     * historial no cambia. Al acortarla se recorta la traza; al ampliarla se
+     * RECONSTRUYE desde el historial (sus ultimos N puntos), para que el operador vea la
+     * longitud pedida de inmediato y no tras N actualizaciones; si el historial da menos
+     * de lo que ya hay, se conserva lo que hay. false si el objetivo no existe.
+     */
+    bool setTrailLength(qint64 id, std::optional<int> length);
+    //! Longitud de traza que se aplica a un objetivo: la propia o, si no la tiene, la
+    //! global. Para un id que no existe, la global.
+    int effectiveTrailLength(qint64 id) const;
+
+    //! Fija (o quita, con nullopt) el color propio del halo del rotulo. false si no existe.
+    bool setLabelHaloColor(qint64 id, std::optional<QColor> color);
+
+    //! Quita una clave de los atributos de un objetivo. false si el objetivo no existe o
+    //! la clave no estaba (idempotente: repetirlo no cambia nada).
+    bool removeAttribute(qint64 id, const QString &key);
+
     bool setLabel(qint64 id, const QString &text);
     //! Cambia el contenido por segmentos del rotulo (MapTarget::labelContent).
     bool setLabelContent(qint64 id, const QVector<TargetLabelLine> &content);
@@ -166,6 +194,11 @@ signals:
 
 private:
     void podarTraza(Entry &e);
+    //! Longitud de traza de una entrada: la propia o la global.
+    int trailLengthOf(const Entry &e) const
+    {
+        return e.target.trailLength.value_or(m_trailMax);
+    }
     void anotarHistoria(Entry &e, const QGeoCoordinate &pos, const QDateTime &time);
     void aclararHistoria(Entry &e) const;
 

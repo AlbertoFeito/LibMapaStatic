@@ -2086,6 +2086,59 @@ bool MapWidget::setTargetAttribute(qint64 id, const QString &key, const QVariant
     return d->view && d->view->targetModel()->setAttribute(id, key, value);
 }
 
+// Quita una clave de los atributos de un objetivo (false si no existe el objetivo o la clave).
+bool MapWidget::removeTargetAttribute(qint64 id, const QString &key)
+{
+    return d->view && d->view->targetModel()->removeAttribute(id, key);
+}
+
+// Muestra u oculta un objetivo. Ocultarlo le quita el resaltado y el formulario agarrado
+// (con sus senales): un objetivo que no se ve no puede seguir marcado, y su historial no
+// debe seguir dibujandose. Zonas, proximidad e historial no se tocan.
+bool MapWidget::setTargetVisible(qint64 id, bool visible)
+{
+    if (!d->view || !d->view->targetModel()->setVisible(id, visible))
+        return false;
+    if (!visible) {
+        if (d->view->selectedTarget() == id)
+            d->view->setSelectedTarget(-1);
+        if (d->view->targetLabelSelected() == id)
+            d->view->setTargetLabelSelected(-1);
+    }
+    return true;
+}
+
+// Flag de visibilidad del propio objetivo (false si no existe).
+bool MapWidget::isTargetVisible(qint64 id) const
+{
+    if (!d->view)
+        return false;
+    const auto t = d->view->targetModel()->target(id);
+    return t && t->visible;
+}
+
+// Color propio del halo del rotulo de un objetivo.
+bool MapWidget::setTargetLabelHaloColor(qint64 id, const QColor &haloColor)
+{
+    return d->view && haloColor.isValid()
+           && d->view->targetModel()->setLabelHaloColor(id, haloColor);
+}
+
+// Vuelve al halo blanco de siempre.
+bool MapWidget::clearTargetLabelHaloColor(qint64 id)
+{
+    return d->view && d->view->targetModel()->setLabelHaloColor(id, std::nullopt);
+}
+
+// Color propio del halo, o nullopt si usa el de siempre o el objetivo no existe.
+std::optional<QColor> MapWidget::targetLabelHaloColor(qint64 id) const
+{
+    if (!d->view)
+        return std::nullopt;
+    const auto t = d->view->targetModel()->target(id);
+    return t ? t->labelHaloColor : std::nullopt;
+}
+
 // Devuelve el valor de un atributo de un objetivo (invalido si no existe).
 QVariant MapWidget::targetAttribute(qint64 id, const QString &key) const
 {
@@ -2229,6 +2282,24 @@ void MapWidget::setTargetTrailLength(int maxPoints)
 {
     if (d->view)
         d->view->targetModel()->setTrailMaxPoints(maxPoints);
+}
+
+// Longitud propia de la traza de un objetivo (manda sobre la global solo al mostrar).
+bool MapWidget::setTargetTrailLengthFor(qint64 id, int maxPoints)
+{
+    return d->view && d->view->targetModel()->setTrailLength(id, maxPoints);
+}
+
+// Quita la longitud propia: vuelve a la global.
+bool MapWidget::clearTargetTrailLengthFor(qint64 id)
+{
+    return d->view && d->view->targetModel()->setTrailLength(id, std::nullopt);
+}
+
+// Longitud de traza efectiva de un objetivo: la propia o la global.
+int MapWidget::targetTrailLengthFor(qint64 id) const
+{
+    return d->view ? d->view->targetModel()->effectiveTrailLength(id) : 0;
 }
 
 // Historial completo (desde el origen) de un objetivo; vacio si no existe.

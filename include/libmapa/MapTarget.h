@@ -14,6 +14,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <optional>
 
 namespace libmapa {
 
@@ -108,6 +109,42 @@ struct MapTarget
     QColor color = QColor(0xff, 0x8f, 0x00);   //!< Simbolo y traza.
     bool labelVisible = true;
     bool trailVisible = true;
+
+    /*!
+     * \brief false = el objetivo NO se ve ni se puede pinchar, pero sigue existiendo.
+     *
+     * Silencia visualmente un contacto sin perderlo (ocultar no es borrar): no se
+     * dibuja (ni simbolo, ni traza, ni rotulo), no cuenta para la agrupacion, no sale en
+     * \ref MapWidget::targetAt ni \ref MapWidget::hitTest, y los anillos y marcaciones que
+     * cuelgan de el y las lineas de alerta CPA de las que es extremo tampoco se dibujan.
+     * Sigue contando para las zonas vigiladas, las alertas de proximidad,
+     * \ref MapWidget::targets, \ref MapWidget::targetHistory y la exportacion. Manda sobre
+     * el filtro de objetivos y se SUMA a \ref MapWidget::setTargetsVisible (la capa entera).
+     * Ocultar el objetivo resaltado le quita el resaltado. Se cambia con
+     * \ref MapWidget::setTargetVisible; no se persiste. Como el resto del struct, un
+     * \ref MapWidget::addTarget con un MapTarget nuevo lo repone al valor que traiga.
+     */
+    bool visible = true;
+
+    /*!
+     * \brief Longitud PROPIA de la traza dibujada de este objetivo.
+     *
+     * Sin fijar (por defecto), vale la global (\ref MapWidget::setTargetTrailLength).
+     * Fijada: < 0 = toda, 0 = sin traza, N = las ultimas N posiciones; manda sobre la
+     * global solo para MOSTRAR: el historial (\ref MapWidget::targetHistory) no cambia.
+     * Al ampliarla se reconstruye desde el historial. Ver \ref MapWidget::setTargetTrailLengthFor.
+     */
+    std::optional<int> trailLength;
+
+    /*!
+     * \brief Color PROPIO del halo del rotulo (formulario) de este objetivo.
+     *
+     * Sin fijar (por defecto), el blanco semitransparente de siempre. Un color valido
+     * lo sustituye; con alfa 0 no hay halo. Util cuando el color del texto es claro
+     * (un objetivo blanco con halo blanco no se lee). El grosor (1 px) no cambia. Ver
+     * \ref MapWidget::setTargetLabelHaloColor.
+     */
+    std::optional<QColor> labelHaloColor;
 
     //! Desplazamiento de la ETIQUETA respecto al objetivo, en PIXELES. Relativo
     //! al punto: al moverse el objetivo, la etiqueta lo sigue; arrastrar la
