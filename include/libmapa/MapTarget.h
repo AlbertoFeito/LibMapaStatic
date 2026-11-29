@@ -115,8 +115,10 @@ struct MapTarget
      *
      * Silencia visualmente un contacto sin perderlo (ocultar no es borrar): no se
      * dibuja (ni simbolo, ni traza, ni rotulo), no cuenta para la agrupacion, no sale en
-     * \ref MapWidget::targetAt ni \ref MapWidget::hitTest, y los anillos y marcaciones que
-     * cuelgan de el y las lineas de alerta CPA de las que es extremo tampoco se dibujan.
+     * \ref MapWidget::targetAt ni \ref MapWidget::hitTest, y lo que cuelga de el tampoco: sus
+     * anillos y marcaciones, sus sectores y circulos con dueno (MapFeature::originTargetId, que
+     * quedan SUSPENDIDOS: ni se ven, ni se pinchan, ni cuentan como zona, y reaparecen al
+     * mostrarlo) y las lineas de alerta CPA de las que es extremo.
      * Sigue contando para las zonas vigiladas, las alertas de proximidad,
      * \ref MapWidget::targets, \ref MapWidget::targetHistory y la exportacion. Manda sobre
      * el filtro de objetivos y se SUMA a \ref MapWidget::setTargetsVisible (la capa entera).
@@ -139,7 +141,9 @@ struct MapTarget
     /*!
      * \brief Color PROPIO del halo del rotulo (formulario) de este objetivo.
      *
-     * Sin fijar (por defecto), el blanco semitransparente de siempre. Un color valido
+     * Sin fijar (por defecto), el halo por defecto de los objetivos
+     * (\ref MapWidget::setDefaultTargetLabelHaloColor; al principio, el blanco
+     * semitransparente de siempre). Un color valido
      * lo sustituye; con alfa 0 no hay halo. Util cuando el color del texto es claro
      * (un objetivo blanco con halo blanco no se lee). El grosor (1 px) no cambia. Ver
      * \ref MapWidget::setTargetLabelHaloColor.

@@ -29,6 +29,8 @@ private slots:
     void seededHistoryReplacesAndFeedsTrail();
     //! Visibilidad, halo, atributos y longitud de traza POR OBJETIVO.
     void perTargetFlagsAttributesAndTrailLength();
+    //! Halo por defecto de los rotulos y el propio de cada objetivo.
+    void defaultLabelHaloAndOwnOverride();
     void estimatesVelocityFromTrack();
     //! Offset de rotulo por defecto frente al propio: marca, quitar, restaurar.
     void labelOffsetDefaultOwnAndRestore();
@@ -543,6 +545,41 @@ void TstTargetModel::perTargetFlagsAttributesAndTrailLength()
         m.update(id2, QGeoCoordinate(24.0 + 0.0001 * i, -82.0), 0.0, t0.addSecs(i));
     QCOMPARE(m.trail(id2).size(), 4);
     QVERIFY(m.trail(id).isEmpty());                    // el otro sigue la global: ninguna
+}
+
+// El halo por defecto vale para los objetivos que no fijaron el suyo; el propio manda; un color
+// invalido vuelve al blanco de siempre; avisa para repintar solo si cambia.
+void TstTargetModel::defaultLabelHaloAndOwnOverride()
+{
+    TargetModel m;
+    const QColor deSiempre(255, 255, 255, 200);
+    QCOMPARE(m.defaultLabelHaloColor(), deSiempre);
+    const qint64 id = m.upsert(objetivo(23.0, -82.0));
+    QCOMPARE(m.effectiveLabelHaloColor(*m.target(id)), deSiempre);
+
+    QSignalSpy cambios(&m, &TargetModel::changed);
+    m.setDefaultLabelHaloColor(QColor(0, 0, 0, 255));
+    QCOMPARE(cambios.count(), 1);
+    m.setDefaultLabelHaloColor(QColor(0, 0, 0, 255));          // igual: no avisa otra vez
+    QCOMPARE(cambios.count(), 1);
+    QCOMPARE(m.effectiveLabelHaloColor(*m.target(id)), QColor(0, 0, 0, 255));
+
+    // El propio manda sobre el por defecto; quitarlo devuelve el por defecto.
+    QVERIFY(m.setLabelHaloColor(id, QColor(200, 0, 0, 128)));
+    QCOMPARE(m.effectiveLabelHaloColor(*m.target(id)), QColor(200, 0, 0, 128));
+    QVERIFY(m.setLabelHaloColor(id, std::nullopt));
+    QCOMPARE(m.effectiveLabelHaloColor(*m.target(id)), QColor(0, 0, 0, 255));
+
+    // Un objetivo nuevo nace con el por defecto, sin que nadie le guarde el halo.
+    const qint64 id2 = m.upsert(objetivo(24.0, -82.0));
+    QVERIFY(!m.target(id2)->labelHaloColor.has_value());
+    QCOMPARE(m.effectiveLabelHaloColor(*m.target(id2)), QColor(0, 0, 0, 255));
+
+    // Alfa 0 = sin halo; un color invalido = el de siempre.
+    m.setDefaultLabelHaloColor(QColor(0, 0, 0, 0));
+    QCOMPARE(m.defaultLabelHaloColor().alpha(), 0);
+    m.setDefaultLabelHaloColor(QColor());
+    QCOMPARE(m.defaultLabelHaloColor(), deSiempre);
 }
 
 QTEST_MAIN(TstTargetModel)

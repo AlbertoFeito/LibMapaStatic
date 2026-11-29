@@ -1309,7 +1309,9 @@ void MapView::mousePressEvent(QMouseEvent *event)
 // el de un objetivo que ya no existe. El de una entidad que desaparece lo quita el propio
 // modelo al quitarla (y mientras se cargan, un dueno que aun no esta no se toma por perdido).
 // Uno SUSPENDIDO (cambio de pantalla, ver suspenderDuenos) no se quita aunque falte su
-// objetivo: espera oculto y, cuando el objetivo vuelve, se le levanta la suspension.
+// objetivo: espera oculto y, cuando el objetivo vuelve, se le levanta la suspension. Un
+// objetivo OCULTO (MapTarget::visible) lleva sus sectores y circulos a la suspension y,
+// al mostrarlo, los devuelve: son una extension visual suya, como sus anillos.
 void MapView::sincronizaDuenos()
 {
     if (!m_model || m_sincronizandoDuenos)
@@ -1323,6 +1325,7 @@ void MapView::sincronizaDuenos()
         if (!f)
             continue;
         QGeoCoordinate p;
+        bool duenoOculto = false;       // su objetivo existe pero esta oculto a mano
         if (f->originTargetId >= 0) {
             const auto t = m_targetModel->target(f->originTargetId);
             if (!t) {
@@ -1331,14 +1334,16 @@ void MapView::sincronizaDuenos()
                 continue;
             }
             p = t->position;
+            duenoOculto = !t->visible;
         } else if (const auto dueno = m_model->feature(f->originFeatureId)) {
             p = dueno->position();
         }
         // Primero al sitio y luego a la vista: que reaparezca ya sobre su dueno.
         if (p.isValid() && !f->geometry.isEmpty() && f->geometry.first().distanceTo(p) > 0.5)
             m_model->moveCenter(id, p);
-        if (f->originTargetId >= 0 && m_model->isFeatureSuspended(id))
-            m_model->setFeatureSuspended(id, false);
+        // Suspendido si su objetivo esta oculto; a la vista si el objetivo se ve.
+        if (f->originTargetId >= 0 && m_model->isFeatureSuspended(id) != duenoOculto)
+            m_model->setFeatureSuspended(id, duenoOculto);
     }
     m_sincronizandoDuenos = false;
 }

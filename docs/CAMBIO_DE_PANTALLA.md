@@ -1,7 +1,8 @@
 # Cambio de pantalla de objetivos: qué entrega la app y en qué orden
 
-*Emitido: domingo 29-11-2026. Vale para libmapa con las entregas de #51, #52 y la de
-`MapTarget` por objetivo (visibilidad, traza propia, halo, `removeTargetAttribute`).*
+*Emitido: domingo 29-11-2026; actualizado el mismo día (los sectores con dueño se ocultan con su
+objetivo y hay halo por defecto). Vale para libmapa con las entregas de #51, #52, la de `MapTarget`
+por objetivo (visibilidad, traza propia, halo, `removeTargetAttribute`) y esta última.*
 
 Una app de seguimiento puede mostrar varias **informaciones** de objetivos, una cada vez, sobre
 la misma capa (la de los objetivos de libmapa es una sola). Al cambiar de pantalla la app borra
@@ -45,7 +46,7 @@ traza ni su historial).
 | `labelOffsetPx`, `labelOffsetSet` | Desplazamiento **propio** del formulario | Si el operador lo arrastró, está aquí: por eso hay que leerlo de `targets()` y no de lo que se dio al crear. `targetLabelMoved` avisa de cada arrastre. |
 | `visible` | `false` = oculto sin borrarlo | **Nuevo.** Viaja con el objetivo: si la app da de alta un `MapTarget` nuevo, vale lo que traiga. |
 | `trailLength` | Longitud **propia** de la traza (`std::optional<int>`) | **Nuevo.** Sin fijar = vale la global. |
-| `labelHaloColor` | Color **propio** del halo del rótulo (`std::optional<QColor>`) | **Nuevo.** Sin fijar = el blanco de siempre; alfa 0 = sin halo. |
+| `labelHaloColor` | Color **propio** del halo del rótulo (`std::optional<QColor>`) | **Nuevo.** Sin fijar = el halo por defecto (`setDefaultTargetLabelHaloColor`; al principio, el blanco de siempre); alfa 0 = sin halo. |
 
 ### 2.2 El historial
 
@@ -74,7 +75,9 @@ Todo esto sobrevive a `clearTargets(true)` y no hay que tocarlo (si cada pantall
 distinto, se fija al cambiar):
 
 - **Ajustes globales de objetivos:** `setTargetLabelFormat`, `setDefaultTargetLabelOffset`,
-  `setTargetLabelSelectionColor`, `setTargetLabelDragButton`, `setTargetTrailLength` (la global),
+  `setDefaultTargetLabelHaloColor` (el halo de los rótulos que no fijaron el suyo: así los objetivos
+  nuevos y los reconstruidos en el cambio de pantalla nacen legibles sin guardar el halo en cada
+  `MapTarget`), `setTargetLabelSelectionColor`, `setTargetLabelDragButton`, `setTargetTrailLength` (la global),
   `setTargetDetailBudget`, `setTargetClustering`, `setTargetSymbolProvider`,
   `setTargetHistoryLimit`, `setTargetHistoryMinDistance`.
 - **El filtro** (`setTargetFilter`): se mantiene y se reevalúa con cada objetivo que entra.
@@ -143,13 +146,14 @@ Con la pantalla visible, estas llamadas cambian **un** objetivo (y sus valores v
 
 | Quiero... | Llamada | Notas |
 |---|---|---|
-| Ocultar un objetivo sin borrarlo | `setTargetVisible(id, false)` | No se dibuja ni se pincha; sus **anillos y marcaciones** y las **líneas CPA** donde es extremo tampoco se dibujan. Sigue contando en zonas, en la **alerta CPA** (se sigue emitiendo), `targets()`, `targetHistory()` y la exportación. Le **quita el resaltado** (`targetSelectionChanged(-1)`). Manda sobre el filtro. |
+| Ocultar un objetivo sin borrarlo | `setTargetVisible(id, false)` | No se dibuja ni se pincha; sus **anillos y marcaciones**, sus **sectores y círculos con dueño** (quedan suspendidos y reaparecen al mostrarlo, también a través de un cambio de pantalla) y las **líneas CPA** donde es extremo tampoco se ven. Sigue contando en zonas, en la **alerta CPA** (se sigue emitiendo), `targets()`, `targetHistory()` y la exportación. Le **quita el resaltado** (`targetSelectionChanged(-1)`). Manda sobre el filtro. |
 | Saber si se ve | `isTargetVisible(id)` | Solo mira el flag del propio objetivo. |
 | Traza más larga o más corta solo para uno | `setTargetTrailLengthFor(id, n)` | `n < 0` toda, `0` ninguna, `N` las últimas N. Al **ampliar** se reconstruye desde el historial al momento. No cambia el historial. |
 | Volver a la traza global | `clearTargetTrailLengthFor(id)` | |
 | Longitud que se aplica a uno | `targetTrailLengthFor(id)` | La propia o, si no, la global. |
 | Un halo distinto para el rótulo de uno | `setTargetLabelHaloColor(id, color)` | Para un objetivo blanco: halo oscuro. Alfa 0 = sin halo. El grosor no cambia. |
-| Volver al halo blanco de siempre | `clearTargetLabelHaloColor(id)` | `targetLabelHaloColor(id)` da el propio o `nullopt`. |
+| Volver al halo por defecto | `clearTargetLabelHaloColor(id)` | `targetLabelHaloColor(id)` da el propio o `nullopt`. |
+| Un halo para todos los que no fijaron el suyo | `setDefaultTargetLabelHaloColor(color)` | El propio de un objetivo manda sobre este. Un color inválido vuelve al blanco de siempre; alfa 0 = sin halo. `defaultTargetLabelHaloColor()` da el que se aplica. Es un ajuste de la librería: sobrevive al cambio de pantalla. |
 | Quitar un atributo | `removeTargetAttribute(id, clave)` | Borra la clave del mapa. `false` si no estaba. No reevalúa zonas ni toca la hora de la última actualización. |
 
 `updateTarget` **no** toca `visible`, `trailLength` ni `labelHaloColor`. En cambio, un `addTarget`
@@ -160,8 +164,6 @@ almacén de la app.
 
 - **No persiste nada a disco:** tras reiniciar se empieza de cero. El almacén de la app vive en
   memoria; si hace falta sobrevivir a un reinicio, lo guarda la app.
-- **Un objetivo oculto no oculta sus sectores ni círculos con dueño** (`originTargetId`), solo sus
-  anillos y marcaciones. Pendiente de decidir si deben ocultarse con él.
 - **Las alertas de zona y proximidad de una pantalla oculta no saltan.**
 - **Memoria:** un punto de historial son 24 bytes; 1000 objetivos con 5000 puntos son unos 120 MB en
   la librería **más** la copia del almacén de la app (cifras estimadas, no medidas).
@@ -178,5 +180,5 @@ almacén de la app.
 5. ¿Se ha subido `setTargetHistoryLimit` si algún historial pasa de 5000 puntos?
 6. ¿Todo va entre `beginTargetLoad` y `endTargetLoad`, y se usa `clearTargets(true)`?
 
-Documentación relacionada: bitácora §188 (cambio de pantalla), §189 (clic, resaltado y rótulos) y
-§192 (cambios por objetivo); `docs/arquitectura.html`; ejemplo `examples/cambio_pantalla`.
+Documentación relacionada: bitácora §188 (cambio de pantalla), §189 (clic, resaltado y rótulos),
+§192 (cambios por objetivo) y §193 (sectores ocultos con su objetivo y halo por defecto); `docs/arquitectura.html`; ejemplo `examples/cambio_pantalla`.

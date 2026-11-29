@@ -126,6 +126,15 @@ public:
         return (t.labelOffsetSet || !t.labelOffsetPx.isNull()) ? t.labelOffsetPx
                                                               : m_defaultLabelOffset;
     }
+    //! Halo por defecto de los rotulos que no fijaron el suyo; blanco alfa 200 al principio.
+    QColor defaultLabelHaloColor() const { return m_defaultLabelHalo; }
+    //! Un color invalido vuelve al blanco de siempre.
+    void setDefaultLabelHaloColor(const QColor &color);
+    //! Halo que se dibuja de \a t: el suyo si lo fijo y, si no, el por defecto.
+    QColor effectiveLabelHaloColor(const MapTarget &t) const
+    {
+        return t.labelHaloColor.value_or(m_defaultLabelHalo);
+    }
     bool setColor(qint64 id, const QColor &color);
 
     //! Fija (o reemplaza) un atributo libre del objetivo. Via para colgar datos
@@ -208,6 +217,8 @@ private:
     int m_historyMax = 5000;
     double m_historyMinDist = 1.0;
     QPointF m_defaultLabelOffset;   //!< Para los que no fijaron el suyo; (0,0).
+    //! Halo de los rotulos que no fijaron el suyo: el blanco de siempre.
+    QColor m_defaultLabelHalo = QColor(255, 255, 255, 200);
 };
 
 } // namespace libmapa
