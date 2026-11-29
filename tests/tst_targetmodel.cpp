@@ -27,6 +27,8 @@ private slots:
     void historyTimesMinDistanceAndRemoval();
     //! La app siembra el historial (con hora): entra tal cual y alimenta la traza.
     void seededHistoryReplacesAndFeedsTrail();
+    //! Visibilidad, halo, atributos y longitud de traza POR OBJETIVO.
+    void perTargetFlagsAttributesAndTrailLength();
     void estimatesVelocityFromTrack();
     //! Offset de rotulo por defecto frente al propio: marca, quitar, restaurar.
     void labelOffsetDefaultOwnAndRestore();
@@ -445,6 +447,102 @@ void TstTargetModel::seededHistoryReplacesAndFeedsTrail()
     QVERIFY(m.history(id).size() <= 8);
     QCOMPARE(m.history(id).first().time, t0);
     QVERIFY(m.history(id).last().position.distanceTo(QGeoCoordinate(23.05, -82.0)) < 0.5);
+}
+
+// Lo que es propio de cada objetivo: ocultarlo, el halo del rotulo, borrar un atributo (de
+// verdad, no con un QVariant invalido) y una longitud de traza que manda sobre la global
+// solo para mostrar: el historial no cambia, y al ampliarla se rehace desde el.
+void TstTargetModel::perTargetFlagsAttributesAndTrailLength()
+{
+    TargetModel m;
+    m.setTrailMaxPoints(5);
+    const QDateTime t0 = QDateTime::fromMSecsSinceEpoch(1700000000000LL).toUTC();
+    const qint64 id = m.upsert(objetivo(23.0, -82.0), t0);
+    for (int i = 1; i <= 30; ++i)                      // ~11 m entre puntos: todos entran
+        m.update(id, QGeoCoordinate(23.0 + 0.0001 * i, -82.0), 0.0, t0.addSecs(i));
+    QCOMPARE(m.history(id).size(), 31);
+    QCOMPARE(m.trail(id).size(), 5);                   // la global
+    QVERIFY(m.target(id)->visible);
+
+    // --- Atributos ----------------------------------------------------------------
+    QVERIFY(m.setAttribute(id, QStringLiteral("estado"), QStringLiteral("activo")));
+    QVERIFY(m.target(id)->attributes.contains(QStringLiteral("estado")));
+    QVERIFY(m.removeAttribute(id, QStringLiteral("estado")));
+    QVERIFY(!m.target(id)->attributes.contains(QStringLiteral("estado")));   // la clave se va
+    QVERIFY(!m.removeAttribute(id, QStringLiteral("estado")));               // idempotente
+    QVERIFY(!m.removeAttribute(99, QStringLiteral("estado")));               // no existe
+
+    // --- Visibilidad y halo -------------------------------------------------------
+    QSignalSpy cambios(&m, &TargetModel::changed);
+    QVERIFY(m.setVisible(id, false));
+    QVERIFY(!m.target(id)->visible);
+    QCOMPARE(cambios.count(), 1);
+    QVERIFY(m.setVisible(id, false));                  // sin cambio: no avisa otra vez
+    QCOMPARE(cambios.count(), 1);
+    QCOMPARE(m.history(id).size(), 31);                // ocultar no es borrar
+    QVERIFY(m.setVisible(id, true));
+    QVERIFY(!m.setVisible(99, false));
+
+    QVERIFY(!m.target(id)->labelHaloColor.has_value());
+    QVERIFY(m.setLabelHaloColor(id, QColor(0, 0, 0, 180)));
+    QCOMPARE(*m.target(id)->labelHaloColor, QColor(0, 0, 0, 180));
+    QVERIFY(m.setLabelHaloColor(id, std::nullopt));
+    QVERIFY(!m.target(id)->labelHaloColor.has_value());
+    QVERIFY(!m.setLabelHaloColor(99, QColor(Qt::red)));
+
+    // --- Longitud de traza propia -------------------------------------------------
+    QCOMPARE(m.effectiveTrailLength(id), 5);
+    QCOMPARE(m.effectiveTrailLength(99), 5);           // un id que no existe: la global
+    QVERIFY(!m.setTrailLength(99, 10));
+
+    // Ampliar: se rehace desde el historial (sus ultimos 20 puntos), hasta la posicion actual.
+    QVERIFY(m.setTrailLength(id, 20));
+    QCOMPARE(m.effectiveTrailLength(id), 20);
+    QCOMPARE(m.trail(id).size(), 20);
+    QVERIFY(m.trail(id).last().distanceTo(m.target(id)->position) < 0.5);
+    QVERIFY(m.trail(id).first().distanceTo(QGeoCoordinate(23.0 + 0.0001 * 11, -82.0)) < 0.5);
+    QCOMPARE(m.history(id).size(), 31);                // el historial no se toca
+
+    // Mas que el historial: los que haya. Toda (< 0): igual.
+    QVERIFY(m.setTrailLength(id, 100));
+    QCOMPARE(m.trail(id).size(), 31);
+    QVERIFY(m.setTrailLength(id, -1));
+    QCOMPARE(m.trail(id).size(), 31);
+
+    // Acortar recorta; cambiar la global no toca al que tiene la suya.
+    QVERIFY(m.setTrailLength(id, 10));
+    QCOMPARE(m.trail(id).size(), 10);
+    m.setTrailMaxPoints(3);
+    QCOMPARE(m.trail(id).size(), 10);
+    QCOMPARE(m.effectiveTrailLength(id), 10);
+
+    // Las actualizaciones siguientes respetan la propia.
+    for (int i = 31; i <= 40; ++i)
+        m.update(id, QGeoCoordinate(23.0 + 0.0001 * i, -82.0), 0.0, t0.addSecs(i));
+    QCOMPARE(m.trail(id).size(), 10);
+    QCOMPARE(m.history(id).size(), 41);
+
+    // Sin traza propia: ni se guarda, y al quitarla vuelve la global (rehecha desde el historial).
+    QVERIFY(m.setTrailLength(id, 0));
+    QVERIFY(m.trail(id).isEmpty());
+    m.update(id, QGeoCoordinate(23.01, -82.0), 0.0, t0.addSecs(60));
+    QVERIFY(m.trail(id).isEmpty());
+    QVERIFY(m.setTrailLength(id, std::nullopt));
+    QCOMPARE(m.effectiveTrailLength(id), 3);
+    QCOMPARE(m.trail(id).size(), 3);
+    QVERIFY(m.trail(id).last().distanceTo(QGeoCoordinate(23.01, -82.0)) < 0.5);
+
+    // Con la global en "sin traza", el que trae la suya sigue dibujando la suya; y un
+    // objetivo nuevo la lleva ya puesta en su MapTarget.
+    m.setTrailMaxPoints(0);
+    QVERIFY(m.trail(id).isEmpty());
+    MapTarget propio = objetivo(24.0, -82.0);
+    propio.trailLength = 4;
+    const qint64 id2 = m.upsert(propio, t0);
+    for (int i = 1; i <= 8; ++i)
+        m.update(id2, QGeoCoordinate(24.0 + 0.0001 * i, -82.0), 0.0, t0.addSecs(i));
+    QCOMPARE(m.trail(id2).size(), 4);
+    QVERIFY(m.trail(id).isEmpty());                    // el otro sigue la global: ninguna
 }
 
 QTEST_MAIN(TstTargetModel)

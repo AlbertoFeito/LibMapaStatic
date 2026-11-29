@@ -612,6 +612,50 @@ public:
     bool setTargetAttribute(qint64 id, const QString &key, const QVariant &value);
     //! Valor de un atributo de un objetivo, o QVariant() invalido si no existe.
     QVariant targetAttribute(qint64 id, const QString &key) const;
+    /*!
+     * \brief Quita una clave de los atributos de un objetivo.
+     *
+     * La borra del mapa (no la deja con un QVariant() invalido, que obligaria a
+     * comprobar \c isValid() en cada consumidor) y avisa para repintar: un dato obsoleto
+     * deja de gobernar la simbologia sin reemplazar el objetivo entero (con
+     * \ref addTarget se reevaluarian zonas y proximidad y se pisaria la hora de la
+     * ultima actualizacion). Idempotente: repetirlo no cambia nada.
+     *
+     * \return false si el objetivo no existe o la clave no estaba.
+     */
+    bool removeTargetAttribute(qint64 id, const QString &key);
+
+    /*!
+     * \brief Muestra u oculta UN objetivo sin borrarlo (\ref MapTarget::visible).
+     *
+     * Oculto: no se dibuja ni se puede pinchar, y sus anillos, marcaciones y lineas de
+     * alerta CPA tampoco se dibujan; sigue contando para las zonas vigiladas, las alertas
+     * de proximidad (que se siguen emitiendo), \ref targets, \ref targetHistory y la
+     * exportacion. Ocultar el objetivo resaltado le quita el resaltado
+     * (\ref targetSelectionChanged con -1); al mostrarlo, hay que volver a seleccionarlo.
+     * Manda sobre el filtro (\ref setTargetFilter) y se suma a \ref setTargetsVisible.
+     *
+     * \return false si el objetivo no existe.
+     */
+    bool setTargetVisible(qint64 id, bool visible);
+    //! ¿Esta visible el objetivo (MapTarget::visible)? false si no existe. No mira el
+    //! filtro, la agrupacion ni setTargetsVisible: solo el flag del propio objetivo.
+    bool isTargetVisible(qint64 id) const;
+
+    /*!
+     * \brief Color PROPIO del halo del rotulo (formulario) de un objetivo.
+     *
+     * El halo blanco semitransparente de siempre no se lee si el texto es claro (un
+     * objetivo blanco): con un halo oscuro, si. Un color valido lo sustituye; con alfa 0
+     * no hay halo. El grosor (1 px) y la caja del raton no cambian. Se pinta igual en
+     * todos los segmentos del formulario (\ref MapTarget::labelContent). No se persiste;
+     * \ref updateTarget no lo toca. \return false si el objetivo no existe.
+     */
+    bool setTargetLabelHaloColor(qint64 id, const QColor &haloColor);
+    //! Vuelve al halo blanco de siempre. false si el objetivo no existe.
+    bool clearTargetLabelHaloColor(qint64 id);
+    //! Color propio del halo, o nullopt si usa el de siempre (o el objetivo no existe).
+    std::optional<QColor> targetLabelHaloColor(qint64 id) const;
 
     //! Quita un objetivo. Si era el resaltado o el del formulario agarrado, deja
     //! de estarlo (se emiten \ref targetSelectionChanged /
@@ -652,6 +696,23 @@ public:
     //! 0 = sin traza, > 0 = las ultimas N posiciones (p. ej. 10, 100, 500).
     //! Es solo lo que se DIBUJA para todos; el historial completo va aparte.
     void setTargetTrailLength(int maxPoints);
+    /*!
+     * \brief Longitud PROPIA de la traza de un objetivo, que manda sobre la global.
+     *
+     * Mismos valores que \ref setTargetTrailLength (< 0 toda, 0 ninguna, N las ultimas N).
+     * Es lo que se MUESTRA: el historial (\ref targetHistory, con su propio limite y su
+     * distancia minima) no cambia nunca. Al ampliarla (de 100 a 500) la traza se
+     * reconstruye desde el historial, sus ultimos N puntos, y se ve al momento; si el
+     * historial tiene menos, los que haya. El tope global de trazas visibles
+     * (\ref setTargetDetailBudget) sigue aplicando. No se persiste; \ref updateTarget no la
+     * toca. \return false si el objetivo no existe.
+     */
+    bool setTargetTrailLengthFor(qint64 id, int maxPoints);
+    //! Quita la longitud propia: el objetivo vuelve a la global. false si no existe.
+    bool clearTargetTrailLengthFor(qint64 id);
+    //! Longitud de traza que se aplica al objetivo: la propia o, si no la tiene, la
+    //! global (tambien para un id que no existe).
+    int targetTrailLengthFor(qint64 id) const;
 
     /*!
      * \brief Historial completo de un objetivo: todas sus posiciones con hora,

@@ -357,7 +357,7 @@ QPointF RangeLayer::bordeDeVista(const QPointF &desde, const QPointF &hasta) con
 }
 
 // Punto fijo, o la posicion actual del objetivo si se da uno (invalido si ese
-// objetivo ya no existe: lo que cuelga de el no se dibuja).
+// objetivo ya no existe o esta oculto: lo que cuelga de el no se dibuja ni se pincha).
 QGeoCoordinate RangeLayer::resolve(const QGeoCoordinate &fixed, qint64 targetId) const
 {
     if (targetId < 0)
@@ -365,7 +365,9 @@ QGeoCoordinate RangeLayer::resolve(const QGeoCoordinate &fixed, qint64 targetId)
     if (!m_targets)
         return QGeoCoordinate();
     const auto it = m_targets->entries().constFind(targetId);
-    return it != m_targets->entries().constEnd() ? it->target.position : QGeoCoordinate();
+    if (it == m_targets->entries().constEnd() || !it->target.visible)
+        return QGeoCoordinate();
+    return it->target.position;
 }
 
 // Origen y destino de una marcacion: destino fijo u objetivo, o, sin destino,

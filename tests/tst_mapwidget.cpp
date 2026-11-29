@@ -189,6 +189,10 @@ private slots:
     void featureCanBeSelectedWithoutHighlight();
     //! Fondo, borde y halo del rotulo: por entidad y, para el resto, global.
     void labelBoxIsConfigurable();
+    //! Un objetivo oculto, el halo de su rotulo y su traza propia, uno a uno.
+    void perTargetVisibilityHaloAndTrail();
+    //! removeTargetAttribute borra la clave de verdad.
+    void removeTargetAttributeDropsTheKey();
     //! Un «area objetivo» (polígono con labelAnchorVertex=0) cuelga la etiqueta
     //! del PRIMER vértice, no del centro.
     void areaLabelHangsFromFirstVertex();
@@ -6779,6 +6783,186 @@ void TstMapWidget::labelBoxIsConfigurable()
     QVERIFY(anillosAzul != anillos);
     w.setLabelBoxStyle(LabelBoxStyle());                 // vuelta a lo de siempre
     QVERIFY(captura() == anillos);
+}
+
+// Un objetivo oculto no se ve ni se pincha (ni sus anillos), pero sigue en las zonas, en la
+// proximidad y con su historial; ocultar el resaltado lo quita. El halo del rotulo es el de
+// siempre salvo que se le ponga uno; la traza propia manda para mostrar y no toca el historial.
+void TstMapWidget::perTargetVisibilityHaloAndTrail()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(800, 600);
+    w.show();
+    w.setZoom(10);
+    const QGeoCoordinate centro(22.0, -80.0);
+    w.setCenter(centro);
+    auto *plot = qobject_cast<QCustomPlot *>(w.customPlot());
+    QVERIFY(plot);
+    const auto pixel = [&](const QGeoCoordinate &c) {
+        plot->replot();
+        const QPointF eje = w.toAxisCoords(c);
+        return QPoint(qRound(plot->xAxis->coordToPixel(eje.x())),
+                      qRound(plot->yAxis->coordToPixel(eje.y())));
+    };
+    const auto captura = [&w] {
+        QCoreApplication::processEvents();
+        QTest::qWait(50);
+        QCoreApplication::processEvents();
+        return w.grab().toImage();
+    };
+
+    // Una zona vigilada alrededor, dos objetivos que se cruzan y unos anillos del primero.
+    MapFeature zona;
+    zona.kind = GeometryKind::Polygon;
+    zona.geometry = { QGeoCoordinate(22.2, -80.3), QGeoCoordinate(22.2, -79.7),
+                      QGeoCoordinate(21.8, -79.7), QGeoCoordinate(21.8, -80.3) };
+    const qint64 idZona = w.addFeature(zona);
+    QVERIFY(w.watchZone(idZona));
+    QSignalSpy sale(&w, &MapWidget::targetLeftZone);
+    QSignalSpy entra(&w, &MapWidget::targetEnteredZone);
+    QSignalSpy seleccion(&w, &MapWidget::targetSelectionChanged);
+    QSignalSpy terminan(&w, &MapWidget::proximityAlertCleared);
+
+    const QDateTime t0 = QDateTime::fromMSecsSinceEpoch(1760000000000LL).toUTC();
+    MapTarget a;
+    a.position = centro;
+    a.label = QStringLiteral("AAA");
+    const qint64 ida = w.addTarget(a, t0);
+    MapTarget b;
+    b.position = centro.atDistanceAndAzimuth(6000.0, 90.0);
+    const qint64 idb = w.addTarget(b, t0);
+    QVERIFY(w.setTargetVelocity(ida, 5.0, 90.0));
+    QVERIFY(w.setTargetVelocity(idb, 5.0, 270.0));
+    w.setProximityAlert(1852.0, 900.0);
+    QCOMPARE(w.proximityAlerts().size(), 1);
+    RangeRings r;
+    r.targetId = ida;
+    r.spacingMeters = 6000.0;
+    r.count = 2;
+    const qint64 anillos = w.addRangeRings(r);
+    QVERIFY(anillos > 0);
+    const QPoint enA = pixel(centro);
+    const QPoint enAnillo = pixel(centro.atDistanceAndAzimuth(6000.0, 0.0));
+    QCOMPARE(entra.count(), 2);
+
+    // --- Visible por defecto ------------------------------------------------------
+    QVERIFY(w.isTargetVisible(ida));
+    QVERIFY(!w.isTargetVisible(999));
+    QCOMPARE(w.targetAt(enA), ida);
+    QCOMPARE(w.hitTest(enAnillo).rangeMarkId, anillos);
+    const QImage conA = captura();
+
+    // --- Ocultar: no se ve, no se pincha, sus anillos tampoco; todo lo demas sigue ----
+    w.setSelectedTarget(ida);
+    QCOMPARE(w.selectedTarget(), ida);
+    seleccion.clear();
+    QVERIFY(w.setTargetVisible(ida, false));
+    QVERIFY(!w.isTargetVisible(ida));
+    QVERIFY(!w.setTargetVisible(999, false));
+    QCOMPARE(w.selectedTarget(), qint64(-1));                        // pierde el resaltado
+    QCOMPARE(seleccion.count(), 1);
+    QCOMPARE(seleccion.at(0).at(0).toLongLong(), qint64(-1));
+    QVERIFY(w.targetAt(enA) != ida);
+    QCOMPARE(w.hitTest(enA).targetId, qint64(-1));
+    QCOMPARE(w.hitTest(enAnillo).rangeMarkId, qint64(-1));           // los anillos, ocultos con el
+    QVERIFY(captura() != conA);
+    // Ocultar no es borrar.
+    QCOMPARE(w.targetCount(), 2);
+    QVERIFY(w.target(ida).has_value());
+    QVERIFY(!w.target(ida)->visible);
+    QCOMPARE(w.targetHistory(ida).size(), 1);
+    QVERIFY(w.targetsInZone(idZona).contains(ida));
+    QCOMPARE(w.proximityAlerts().size(), 1);                         // la alerta sigue
+    QCOMPARE(terminan.count(), 0);
+    QCOMPARE(sale.count(), 0);
+    QVERIFY(w.updateTarget(ida, centro.atDistanceAndAzimuth(100.0, 0.0), 0.0, t0.addSecs(10)));
+    QVERIFY(!w.isTargetVisible(ida));                                // updateTarget no lo toca
+    QCOMPARE(w.targetHistory(ida).size(), 2);
+
+    // Se vuelve a ver: tal como estaba (aunque hay que volver a seleccionarlo).
+    QVERIFY(w.setTargetVisible(ida, true));
+    QVERIFY(w.isTargetVisible(ida));
+    QCOMPARE(w.selectedTarget(), qint64(-1));
+    QVERIFY(w.targetAt(pixel(w.target(ida)->position)) == ida);
+    QCOMPARE(w.hitTest(pixel(w.target(ida)->position.atDistanceAndAzimuth(6000.0, 0.0))).rangeMarkId,
+             anillos);
+
+    // --- Halo del rotulo ----------------------------------------------------------
+    // El de siempre es blanco con alfa 200: ponerlo explicito no cambia nada.
+    w.setSelectedTarget(ida);                                        // el resaltado fuerza el rotulo
+    QVERIFY(!w.targetLabelHaloColor(ida).has_value());
+    const QImage deSiempre = captura();
+    QVERIFY(w.setTargetLabelHaloColor(ida, QColor(255, 255, 255, 200)));
+    QCOMPARE(*w.targetLabelHaloColor(ida), QColor(255, 255, 255, 200));
+    QVERIFY(captura() == deSiempre);
+    QVERIFY(w.setTargetLabelHaloColor(ida, QColor(0, 0, 0, 255)));
+    const QImage oscuro = captura();
+    QVERIFY2(oscuro != deSiempre, "un halo oscuro debe verse distinto al blanco");
+    QVERIFY(w.setTargetLabelHaloColor(ida, QColor(0, 0, 0, 0)));
+    const QImage sinHalo = captura();
+    QVERIFY2(sinHalo != deSiempre && sinHalo != oscuro, "alfa 0 = sin halo");
+    QVERIFY(w.clearTargetLabelHaloColor(ida));
+    QVERIFY(!w.targetLabelHaloColor(ida).has_value());
+    QVERIFY(captura() == deSiempre);                                 // vuelve al de siempre
+    QVERIFY(!w.setTargetLabelHaloColor(ida, QColor()));              // un color invalido no vale
+    QVERIFY(!w.setTargetLabelHaloColor(999, QColor(Qt::red)));
+    QVERIFY(!w.clearTargetLabelHaloColor(999));
+    QVERIFY(!w.targetLabelHaloColor(999).has_value());
+
+    // --- Traza propia ---------------------------------------------------------------
+    w.setTargetTrailLength(3);
+    QCOMPARE(w.targetTrailLengthFor(ida), 3);
+    QCOMPARE(w.targetTrailLengthFor(999), 3);                        // un id que no existe: la global
+    for (int i = 1; i <= 12; ++i)
+        QVERIFY(w.updateTarget(idb, b.position.atDistanceAndAzimuth(300.0 * i, 0.0), 0.0,
+                               t0.addSecs(100 + i)));
+    const int historia = int(w.targetHistory(idb).size());
+    QVERIFY(historia >= 12);
+    w.setSelectedTarget(-1);
+    const QImage trazaGlobal = captura();                            // todos con la global (3)
+    QVERIFY(w.setTargetTrailLengthFor(idb, 8));
+    QCOMPARE(w.targetTrailLengthFor(idb), 8);
+    QCOMPARE(w.targetTrailLengthFor(ida), 3);
+    const QImage trazaLarga = captura();
+    QVERIFY2(trazaLarga != trazaGlobal, "la traza propia (8) debe verse mas larga que la global (3)");
+    QCOMPARE(int(w.targetHistory(idb).size()), historia);            // el historial no cambia
+    QVERIFY(w.setTargetTrailLengthFor(idb, 0));
+    QVERIFY2(captura() != trazaLarga, "sin traza propia no se dibuja");
+    QVERIFY(w.setTargetTrailLengthFor(idb, 8));
+    QVERIFY(captura() == trazaLarga);
+    QVERIFY(w.clearTargetTrailLengthFor(idb));
+    QCOMPARE(w.targetTrailLengthFor(idb), 3);                        // vuelve la global
+    QVERIFY(captura() == trazaGlobal);
+    QCOMPARE(int(w.targetHistory(idb).size()), historia);
+    QVERIFY(!w.setTargetTrailLengthFor(999, 5));
+    QVERIFY(!w.clearTargetTrailLengthFor(999));
+}
+
+// removeTargetAttribute quita la clave (no la deja con un valor invalido), es idempotente y
+// no toca lo demas del objetivo, ni su historial.
+void TstMapWidget::removeTargetAttributeDropsTheKey()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    const QDateTime t0 = QDateTime::fromMSecsSinceEpoch(1760000000000LL).toUTC();
+    MapTarget t;
+    t.position = QGeoCoordinate(22.0, -80.0);
+    const qint64 id = w.addTarget(t, t0);
+    QVERIFY(w.updateTarget(id, QGeoCoordinate(22.01, -80.0), 0.0, t0.addSecs(30)));
+    QVERIFY(w.setTargetAttribute(id, QStringLiteral("estado"), QStringLiteral("activo")));
+    QVERIFY(w.setTargetAttribute(id, QStringLiteral("mmsi"), 123456789));
+    QVERIFY(w.target(id)->attributes.contains(QStringLiteral("estado")));
+
+    QVERIFY(w.removeTargetAttribute(id, QStringLiteral("estado")));
+    const QVariantMap atributos = w.target(id)->attributes;
+    QVERIFY(!atributos.contains(QStringLiteral("estado")));          // la clave se va del mapa
+    QCOMPARE(atributos.value(QStringLiteral("mmsi")).toInt(), 123456789);
+    QVERIFY(!w.targetAttribute(id, QStringLiteral("estado")).isValid());
+    QVERIFY(!w.removeTargetAttribute(id, QStringLiteral("estado")));  // idempotente
+    QVERIFY(!w.removeTargetAttribute(999, QStringLiteral("estado")));
+    QCOMPARE(w.targetHistory(id).size(), 2);                          // nada mas cambia
+    QCOMPARE(w.target(id)->position, QGeoCoordinate(22.01, -80.0));
 }
 
 QTEST_MAIN(TstMapWidget)

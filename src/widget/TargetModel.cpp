@@ -15,15 +15,16 @@ TargetModel::TargetModel(QObject *parent)
 // (elimina por delante las mas viejas).
 void TargetModel::podarTraza(Entry &e)
 {
-    if (m_trailMax < 0)
+    const int largo = trailLengthOf(e);     // la propia del objetivo o, si no, la global
+    if (largo < 0)
         return;                    // traza ilimitada: se guarda entera
-    if (m_trailMax == 0) {
+    if (largo == 0) {
         e.trail.clear();
         return;                    // sin traza
     }
-    // Se recorta por delante: la traza guarda las ultimas m_trailMax posiciones.
-    if (e.trail.size() > m_trailMax)
-        e.trail.remove(0, e.trail.size() - m_trailMax);
+    // Se recorta por delante: la traza guarda las ultimas 'largo' posiciones.
+    if (e.trail.size() > largo)
+        e.trail.remove(0, e.trail.size() - largo);
 }
 
 // Anota una posicion en el historial del objetivo, con su hora (la dada o, si
@@ -82,7 +83,7 @@ qint64 TargetModel::upsert(MapTarget target, const QDateTime &time)
     Entry &e = m_targets[target.id];
     e.target = target;
     // La posicion inicial (o la nueva, si ya existia) abre/continua la traza.
-    if (m_trailMax != 0
+    if (trailLengthOf(e) != 0
         && (e.trail.isEmpty() || e.trail.last() != target.position)) {
         e.trail.append(target.position);
         podarTraza(e);
@@ -114,7 +115,7 @@ bool TargetModel::update(qint64 id, const QGeoCoordinate &position,
     if (!std::isnan(headingDeg))
         it->target.headingDeg = headingDeg;
 
-    if (m_trailMax != 0 && (it->trail.isEmpty() || it->trail.last() != position)) {
+    if (trailLengthOf(*it) != 0 && (it->trail.isEmpty() || it->trail.last() != position)) {
         it->trail.append(position);
         podarTraza(*it);
     }
@@ -159,13 +160,89 @@ bool TargetModel::setHistory(qint64 id, const QVector<TargetTrackPoint> &points)
     e.lastMsecs = e.history.last().msecs;
 
     e.trail.clear();
-    if (m_trailMax != 0) {
+    const int largo = trailLengthOf(e);
+    if (largo != 0) {
         const int n = int(e.history.size());
-        const int desde = m_trailMax > 0 ? std::max(0, n - m_trailMax) : 0;
+        const int desde = largo > 0 ? std::max(0, n - largo) : 0;
         e.trail.reserve(n - desde);
         for (int i = desde; i < n; ++i)
             e.trail.append(QGeoCoordinate(e.history.at(i).lat, e.history.at(i).lon));
     }
+    emit changed();
+    return true;
+}
+
+// Muestra u oculta un objetivo sin tocar nada mas: ocultar no es borrar.
+bool TargetModel::setVisible(qint64 id, bool visible)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    if (it->target.visible == visible)
+        return true;
+    it->target.visible = visible;
+    emit changed();
+    return true;
+}
+
+// Fija o quita la longitud propia de la traza de un objetivo. La traza es una VISTA del
+// historial: al acortarla se recorta; al ampliarla se rehace con los ultimos puntos del
+// historial (como setHistory), y si eso diera menos de lo que ya hay se deja lo que hay.
+bool TargetModel::setTrailLength(qint64 id, std::optional<int> length)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    Entry &e = *it;
+    e.target.trailLength = length;
+    const int largo = trailLengthOf(e);
+    if (largo == 0) {
+        e.trail.clear();
+    } else if (largo < 0 || e.trail.size() < largo) {
+        const int n = int(e.history.size());
+        const int desde = largo > 0 ? std::max(0, n - largo) : 0;
+        QVector<QGeoCoordinate> reconstruida;
+        reconstruida.reserve(n - desde + 1);
+        for (int i = desde; i < n; ++i)
+            reconstruida.append(QGeoCoordinate(e.history.at(i).lat, e.history.at(i).lon));
+        // El historial puede dejar fuera la ultima posicion (a menos de la distancia
+        // minima del ultimo punto anotado): la traza llega siempre hasta donde esta.
+        if (reconstruida.isEmpty() || reconstruida.last() != e.target.position)
+            reconstruida.append(e.target.position);
+        if (reconstruida.size() > e.trail.size())
+            e.trail = reconstruida;
+        podarTraza(e);
+    } else {
+        podarTraza(e);
+    }
+    emit changed();
+    return true;
+}
+
+// Longitud de traza aplicable a un objetivo: la propia o la global.
+int TargetModel::effectiveTrailLength(qint64 id) const
+{
+    const auto it = m_targets.constFind(id);
+    return it != m_targets.cend() ? trailLengthOf(*it) : m_trailMax;
+}
+
+// Fija o quita el color propio del halo del rotulo de un objetivo.
+bool TargetModel::setLabelHaloColor(qint64 id, std::optional<QColor> color)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    it->target.labelHaloColor = color;
+    emit changed();
+    return true;
+}
+
+// Quita una clave de los atributos de un objetivo (no la deja con un QVariant invalido).
+bool TargetModel::removeAttribute(qint64 id, const QString &key)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end() || it->target.attributes.remove(key) == 0)
+        return false;
     emit changed();
     return true;
 }
