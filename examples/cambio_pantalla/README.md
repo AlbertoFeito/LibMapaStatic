@@ -42,8 +42,26 @@ la línea no se enciende. Marca «Resaltar la red al seleccionarla» y repite: a
 en las FUENTES. Con «También anillos y cuadrícula» (y «Mostrar la cuadrícula») se aplica a los
 rótulos que no son de una entidad.
 
+**5. Por objetivo** (en la pantalla A; el último grupo del panel, con el desplazamiento del panel).
+- *Ocultar A-0*: desaparecen su símbolo, su **sector** y sus **anillos**, pero sigue en la zona y con su
+  historial. Pulsa «Pantalla B» y «Pantalla A»: vuelve oculto, con el sector oculto, y al mostrarlo el
+  sector reaparece solo.
+- *Traza propia de A-1*: marca la casilla y cambia los puntos (`toda` = ilimitada). Al ampliarla, la
+  traza se ve entera al momento (se rehace desde el historial). Desmárcala: vuelve la global.
+- *Halo de A-2*: su formulario tiene el texto **blanco** y con el halo blanco de siempre apenas se lee.
+  Prueba «Negro» o «Rojo oscuro» (o «Sin halo»). El *halo por defecto de todos* cambia el de los que no
+  fijaron el suyo.
+- *Quitar «estado» de A-0*: la clave desaparece de los atributos (no queda con un valor inválido); el
+  registro lo dice. «Volver a ponerlo» la repone.
+
+Todo esto se cambia en la **librería** y sobrevive al cambio de pantalla porque la app hace la *foto* de
+`targets()` antes de borrar (paso B de `docs/CAMBIO_DE_PANTALLA.md`); el halo por defecto es un ajuste de
+la librería y no hace falta guardarlo.
+
 ## Lo que usa
 
 `beginTargetLoad` / `endTargetLoad`, `clearTargets(true)`, `addTarget(objetivo, historia)`,
 `targetHistory`, `MapHit::features`, `MapFeature::highlightWhenSelected`,
-`FeatureStyle::labelBackground` / `labelBorderColor` / `labelHaloColor` y `setLabelBoxStyle`.
+`FeatureStyle::labelBackground` / `labelBorderColor` / `labelHaloColor` y `setLabelBoxStyle`; y, por
+objetivo, `setTargetVisible`, `setTargetTrailLengthFor`, `setTargetLabelHaloColor`,
+`setDefaultTargetLabelHaloColor` y `removeTargetAttribute`.

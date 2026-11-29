@@ -193,6 +193,8 @@ private slots:
     void perTargetVisibilityHaloAndTrail();
     //! removeTargetAttribute borra la clave de verdad.
     void removeTargetAttributeDropsTheKey();
+    //! Un objetivo oculto lleva sus sectores a la suspension; el halo por defecto.
+    void hiddenTargetSuspendsItsSectorsAndDefaultHalo();
     //! Un «area objetivo» (polígono con labelAnchorVertex=0) cuelga la etiqueta
     //! del PRIMER vértice, no del centro.
     void areaLabelHangsFromFirstVertex();
@@ -6963,6 +6965,128 @@ void TstMapWidget::removeTargetAttributeDropsTheKey()
     QVERIFY(!w.removeTargetAttribute(999, QStringLiteral("estado")));
     QCOMPARE(w.targetHistory(id).size(), 2);                          // nada mas cambia
     QCOMPARE(w.target(id)->position, QGeoCoordinate(22.01, -80.0));
+}
+
+// Los sectores y circulos con dueno son una extension visual del objetivo: se ocultan con el y
+// reaparecen al mostrarlo, tambien a traves de un cambio de pantalla. Y el halo por defecto de
+// los rotulos de objetivos, con el propio de cada uno mandando sobre el.
+void TstMapWidget::hiddenTargetSuspendsItsSectorsAndDefaultHalo()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(800, 600);
+    w.show();
+    w.setZoom(10);
+    const QGeoCoordinate centro(22.0, -80.0);
+    w.setCenter(centro);
+    auto *plot = qobject_cast<QCustomPlot *>(w.customPlot());
+    QVERIFY(plot);
+    const auto pixel = [&](const QGeoCoordinate &c) {
+        plot->replot();
+        const QPointF eje = w.toAxisCoords(c);
+        return QPoint(qRound(plot->xAxis->coordToPixel(eje.x())),
+                      qRound(plot->yAxis->coordToPixel(eje.y())));
+    };
+    const auto captura = [&w] {
+        QCoreApplication::processEvents();
+        QTest::qWait(50);
+        QCoreApplication::processEvents();
+        return w.grab().toImage();
+    };
+
+    MapTarget t;
+    t.id = 700;
+    t.position = centro;
+    t.label = QStringLiteral("TTT");
+    QCOMPARE(w.addTarget(t), qint64(700));
+    MapFeature sector;
+    sector.kind = GeometryKind::Arc;
+    sector.geometry = { QGeoCoordinate(0.0, 0.0) };          // el centro lo pone el dueno
+    sector.radiusMeters = 12000.0;
+    sector.arcStartDeg = 20.0;
+    sector.arcEndDeg = 110.0;
+    sector.arcSector = true;
+    sector.originTargetId = 700;
+    const qint64 idS = w.addFeature(sector);
+    QVERIFY(idS > 0);
+    const QPoint dentro = pixel(centro.atDistanceAndAzimuth(6000.0, 60.0));
+    const auto bajoElCursor = [&] {
+        for (const MapHitFeature &f : w.hitTest(dentro).features)
+            if (f.id == idS)
+                return true;
+        return false;
+    };
+    QVERIFY(bajoElCursor());
+    const QImage conSector = captura();
+
+    // Oculto el objetivo, el sector se suspende: existe, pero no se ve ni se pincha.
+    QVERIFY(w.setTargetVisible(700, false));
+    QVERIFY(w.feature(idS).has_value());
+    QVERIFY(!bajoElCursor());
+    QVERIFY(captura() != conSector);
+    // Mostrado, reaparece solo.
+    QVERIFY(w.setTargetVisible(700, true));
+    QVERIFY(bajoElCursor());
+    QVERIFY(captura() == conSector);
+
+    // A traves de un cambio de pantalla: vuelve oculto si el objetivo vuelve oculto, y a la vista
+    // si vuelve visible.
+    MapTarget oculto = *w.target(700);
+    oculto.visible = false;
+    w.beginTargetLoad();
+    w.clearTargets(true);
+    QCOMPARE(w.addTarget(oculto), qint64(700));
+    w.endTargetLoad();
+    QVERIFY(w.feature(idS).has_value());
+    QVERIFY(!bajoElCursor());                                 // el objetivo volvio oculto
+    QVERIFY(w.setTargetVisible(700, true));
+    QVERIFY(bajoElCursor());
+
+    // Un sector que se crea cuando su objetivo ya esta oculto nace suspendido.
+    QVERIFY(w.setTargetVisible(700, false));
+    MapFeature otro = sector;
+    otro.arcStartDeg = 200.0;
+    otro.arcEndDeg = 290.0;
+    const qint64 idO = w.addFeature(otro);
+    const QPoint dentroO = pixel(centro.atDistanceAndAzimuth(6000.0, 250.0));
+    bool nacioVisible = false;
+    for (const MapHitFeature &f : w.hitTest(dentroO).features)
+        nacioVisible = nacioVisible || f.id == idO;
+    QVERIFY(!nacioVisible);
+    QVERIFY(w.setTargetVisible(700, true));
+    nacioVisible = false;
+    for (const MapHitFeature &f : w.hitTest(dentroO).features)
+        nacioVisible = nacioVisible || f.id == idO;
+    QVERIFY(nacioVisible);
+
+    // Quitar el objetivo se lleva sus sectores, como siempre.
+    QVERIFY(w.removeTarget(700));
+    QVERIFY(!w.feature(idS).has_value());
+    QVERIFY(!w.feature(idO).has_value());
+
+    // --- Halo por defecto -------------------------------------------------------------
+    QCOMPARE(w.addTarget(t), qint64(700));
+    w.setSelectedTarget(700);                                // el resaltado fuerza el rotulo
+    QCOMPARE(w.defaultTargetLabelHaloColor(), QColor(255, 255, 255, 200));
+    const QImage deSiempre = captura();
+    w.setDefaultTargetLabelHaloColor(QColor(0, 0, 0, 255));
+    QCOMPARE(w.defaultTargetLabelHaloColor(), QColor(0, 0, 0, 255));
+    const QImage porDefectoOscuro = captura();
+    QVERIFY2(porDefectoOscuro != deSiempre, "el halo por defecto debe cambiar el dibujo");
+    // El propio manda: con el blanco de siempre explicito, se ve como antes del cambio.
+    QVERIFY(w.setTargetLabelHaloColor(700, QColor(255, 255, 255, 200)));
+    QVERIFY(captura() == deSiempre);
+    QVERIFY(w.clearTargetLabelHaloColor(700));
+    QVERIFY(captura() == porDefectoOscuro);                  // sin el propio, vale el por defecto
+    // Un objetivo dado de alta despues nace con el por defecto, sin guardarle el halo.
+    MapTarget nuevo;
+    nuevo.id = 701;
+    nuevo.position = centro.atDistanceAndAzimuth(3000.0, 180.0);
+    QCOMPARE(w.addTarget(nuevo), qint64(701));
+    QVERIFY(!w.targetLabelHaloColor(701).has_value());
+    // Un color invalido vuelve al blanco de siempre.
+    w.setDefaultTargetLabelHaloColor(QColor());
+    QCOMPARE(w.defaultTargetLabelHaloColor(), QColor(255, 255, 255, 200));
 }
 
 QTEST_MAIN(TstMapWidget)

@@ -628,8 +628,9 @@ public:
     /*!
      * \brief Muestra u oculta UN objetivo sin borrarlo (\ref MapTarget::visible).
      *
-     * Oculto: no se dibuja ni se puede pinchar, y sus anillos, marcaciones y lineas de
-     * alerta CPA tampoco se dibujan; sigue contando para las zonas vigiladas, las alertas
+     * Oculto: no se dibuja ni se puede pinchar, y sus anillos, marcaciones, sectores y
+     * circulos con dueno (quedan SUSPENDIDOS y reaparecen al mostrarlo) y las lineas de
+     * alerta CPA tampoco se ven; sigue contando para las zonas vigiladas, las alertas
      * de proximidad (que se siguen emitiendo), \ref targets, \ref targetHistory y la
      * exportacion. Ocultar el objetivo resaltado le quita el resaltado
      * (\ref targetSelectionChanged con -1); al mostrarlo, hay que volver a seleccionarlo.
@@ -652,9 +653,22 @@ public:
      * \ref updateTarget no lo toca. \return false si el objetivo no existe.
      */
     bool setTargetLabelHaloColor(qint64 id, const QColor &haloColor);
-    //! Vuelve al halo blanco de siempre. false si el objetivo no existe.
+    //! Vuelve al halo por defecto (ver \ref setDefaultTargetLabelHaloColor). false si el
+    //! objetivo no existe.
     bool clearTargetLabelHaloColor(qint64 id);
-    //! Color propio del halo, o nullopt si usa el de siempre (o el objetivo no existe).
+    /*!
+     * \brief Halo por defecto de los rotulos de los objetivos que no fijaron el suyo.
+     *
+     * Con el mismo patron que \ref setDefaultTargetLabelOffset: los objetivos nuevos (y los que
+     * se reconstruyen en un cambio de pantalla) nacen legibles sin que la app guarde el halo
+     * en cada MapTarget. El color PROPIO de un objetivo (\ref setTargetLabelHaloColor) manda sobre
+     * este. Un color invalido vuelve al blanco semitransparente de siempre; con alfa 0, sin halo.
+     */
+    void setDefaultTargetLabelHaloColor(const QColor &haloColor);
+    //! Halo por defecto que se aplica: el que se fijo o, si no, el blanco de siempre
+    //! (255, 255, 255, 200).
+    QColor defaultTargetLabelHaloColor() const;
+    //! Color propio del halo, o nullopt si usa el por defecto (o el objetivo no existe).
     std::optional<QColor> targetLabelHaloColor(qint64 id) const;
 
     //! Quita un objetivo. Si era el resaltado o el del formulario agarrado, deja

@@ -442,7 +442,7 @@ la API que usa la aplicación:</p>
 <tr><td>Edición geometría</td><td class="mono">moveVertex · insertVertex · removeVertex · moveFeature · undo/redo</td></tr>
 <tr><td>Paquete de datos</td><td class="mono">MapConfig::dataDir · packageInfo · dataWarnings</td></tr>
 <tr><td>Persistencia</td><td class="mono">saveFeaturesTo · loadFeaturesFrom · setFeaturesDbFile · saveFeaturesNow</td></tr>
-<tr><td>Objetivos móviles</td><td class="mono">addTarget · updateTarget (con hora) · targetHistory · targetOrigin · setTargetHistoryLimit · setTargetHistoryMinDistance · setSelectedTargetHistoryVisible · setTargetLabel · setTargetAttribute · targetAttribute · setTargetSymbolProvider · setTargetDetailBudget · setTargetTrailLength · targetAt · setSelectedTarget · <b>clearSelectedTarget · targetSelectionChanged</b> · <b>addTarget(objetivo, historia) · setTargetHistory · beginTargetLoad · endTargetLoad · clearTargets(conservar) · setTargetVisible · setTargetTrailLengthFor · setTargetLabelHaloColor · removeTargetAttribute</b></td></tr>
+<tr><td>Objetivos móviles</td><td class="mono">addTarget · updateTarget (con hora) · targetHistory · targetOrigin · setTargetHistoryLimit · setTargetHistoryMinDistance · setSelectedTargetHistoryVisible · setTargetLabel · setTargetAttribute · targetAttribute · setTargetSymbolProvider · setTargetDetailBudget · setTargetTrailLength · targetAt · setSelectedTarget · <b>clearSelectedTarget · targetSelectionChanged</b> · <b>addTarget(objetivo, historia) · setTargetHistory · beginTargetLoad · endTargetLoad · clearTargets(conservar) · setTargetVisible · setTargetTrailLengthFor · setTargetLabelHaloColor · setDefaultTargetLabelHaloColor · removeTargetAttribute</b></td></tr>
 <tr><td>Alertas de zona</td><td class="mono">watchZone · unwatchZone · isZoneWatched · watchedZones · targetsInZone · zonesOfTarget · featuresInZone · zonesOfFeature · setZoneAlertHighlight · setZoneAlertColor · <b>señales targetEnteredZone / targetLeftZone / featureEnteredZone / featureLeftZone</b> · consulta puntual <b>targetsInArea · featuresInArea</b></td></tr>
 <tr><td>Agrupación de objetivos</td><td class="mono"><b>setTargetClustering(TargetClustering) · targetClustering · targetClusterAt · señal targetClusterClicked</b> · núcleo: MapDecor::clusterPoints (rejilla anclada al mundo)</td></tr>
 <tr><td>Filtro de objetivos</td><td class="mono"><b>setTargetFilter(TargetFilter) · clearTargetFilter · hasTargetFilter · targetPassesFilter · filteredOutTargets</b> (clase, velocidad, zonas vigiladas, predicado de la app; ocultar o atenuar)</td></tr>
@@ -725,11 +725,11 @@ siempre, y ambos quitan además el resaltado.</p>
 <p><b>Un objetivo a la medida.</b> Cuatro propiedades son <i>de cada objetivo</i> y viajan en su
 <code>MapTarget</code> (por eso las recoge la foto de <code>targets()</code> antes de cambiar de
 pantalla): <code>visible</code> (<code>setTargetVisible</code>: oculto no se dibuja ni se pincha, ni sus
-anillos, marcaciones y líneas CPA, pero sigue en zonas, alertas, historial y exportación; ocultar no es
-borrar), <code>trailLength</code> (<code>setTargetTrailLengthFor</code>: manda sobre la global solo para
+anillos, marcaciones, sectores y círculos con dueño —suspendidos— y líneas CPA, pero sigue en zonas, alertas,
+historial y exportación; ocultar no es borrar), <code>trailLength</code> (<code>setTargetTrailLengthFor</code>: manda sobre la global solo para
 <i>mostrar</i>; la traza es una vista del historial y, al ampliarla, se reconstruye desde él),
-<code>labelHaloColor</code> (<code>setTargetLabelHaloColor</code>: color del halo del rótulo; sin fijar,
-el blanco de siempre; alfa 0, sin halo) y los atributos
+<code>labelHaloColor</code> (<code>setTargetLabelHaloColor</code>: color del halo del rótulo; sin fijar, el
+por defecto de <code>setDefaultTargetLabelHaloColor</code>, al principio el blanco de siempre; alfa 0, sin halo) y los atributos
 (<code>removeTargetAttribute</code> borra la clave). La guía completa de lo que la app entrega y en qué
 orden está en <code>docs/CAMBIO_DE_PANTALLA.md</code>.</p>
 <p><b>Lo que hay bajo el cursor.</b> <code>hitTest(pixel)</code> devuelve un <code>MapHit</code>;

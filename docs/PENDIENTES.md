@@ -66,3 +66,26 @@ Salieron de repasar lo que hay; ninguna está pedida todavía. Encajan con la ar
 - **Rendimiento vectorial**: caché en disco de teselas ya renderizadas y precarga de las vecinas.
 - **Empaquetador de datos**: herramienta que, dada una zona, genere el paquete completo (`mapa.json` incluido).
 - **Calidad y distribución**: tests de interfaz con capturas y paquetes (vcpkg o Conan).
+
+## Objetivos y cambio de pantalla (acordado el 2026-11-29)
+
+Salió de las entregas #51 a #53 y de las respuestas del equipo (`docs/Pendientes_29112026.txt`). Ninguna
+está pedida todavía; se retoman si la prueba en la app real las pide.
+
+- **`MapWidget::targetTrail(id)`**: leer la traza que se está dibujando. Solo si la app lo necesita; hoy
+  los tests la comprueban en el modelo y, en el widget, por la imagen.
+- **Archivo de seguimiento en el núcleo**: todos los puntos de todos los objetivos a SQLite, con
+  reproducción y análisis desde disco, para sobrevivir a un reinicio. Sin persistencia no hace falta
+  (análisis del 12-11-2026 en `docs/Objetivos_trayectoria_preguntas_respuestas_12112026.txt`).
+- **Caja configurable en los rótulos que siguen con la fija**: inicio y fin de ruta, medida en vivo, origen
+  del historial y escala gráfica. Con el mismo patrón (`LabelBoxStyle`) si alguno se pierde sobre satélite.
+- **Guardar en la BD de entidades** los campos nuevos del rótulo (`labelBackground`, borde, halo) y
+  `highlightWhenSelected`: hoy la app los repone al cargar (tampoco se guardaba `labelColor`).
+- **Reemplazo en bloque de objetivos** (`setTargets`) o `beginTargetBatch`: solo si cargar 1000 objetivos
+  uno a uno con `addTarget` se nota lento con 150 entidades; hay que medirlo antes (se estimó despreciable,
+  sin medir).
+- **Alertas de zona y proximidad de la pantalla oculta**: hoy no saltan, porque sus objetivos no están en
+  la librería (aceptado). Si hiciera falta, o las calcula la app o se mantiene un monitor aparte.
+- **Marcar las entidades en edición**: una entidad con `highlightWhenSelected = false` tampoco muestra
+  tiradores de vértice; separar el resaltado de los tiradores si alguna vez hace falta editarla a mano.
+

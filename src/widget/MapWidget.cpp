@@ -2130,7 +2130,21 @@ bool MapWidget::clearTargetLabelHaloColor(qint64 id)
     return d->view && d->view->targetModel()->setLabelHaloColor(id, std::nullopt);
 }
 
-// Color propio del halo, o nullopt si usa el de siempre o el objetivo no existe.
+// Halo por defecto de los objetivos que no fijaron el suyo (invalido = el de siempre).
+void MapWidget::setDefaultTargetLabelHaloColor(const QColor &haloColor)
+{
+    if (d->view)
+        d->view->targetModel()->setDefaultLabelHaloColor(haloColor);
+}
+
+// Halo por defecto que se aplica.
+QColor MapWidget::defaultTargetLabelHaloColor() const
+{
+    return d->view ? d->view->targetModel()->defaultLabelHaloColor()
+                   : QColor(255, 255, 255, 200);
+}
+
+// Color propio del halo, o nullopt si usa el por defecto o el objetivo no existe.
 std::optional<QColor> MapWidget::targetLabelHaloColor(qint64 id) const
 {
     if (!d->view)

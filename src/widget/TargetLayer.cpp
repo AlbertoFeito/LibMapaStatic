@@ -631,7 +631,8 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
 
         const QColor porDefecto = (selected || agarrado) ? m_labelSelectionColor
                                                          : QColor(Qt::black);
-        const QColor halo = t.labelHaloColor.value_or(QColor(255, 255, 255, 200));
+        const QColor halo = m_model ? m_model->effectiveLabelHaloColor(t)
+                                    : t.labelHaloColor.value_or(QColor(255, 255, 255, 200));
         double y = caja.top() + fm.ascent();
         for (const QVector<Trozo> &fila : filas) {
             for (const Trozo &trozo : fila) {

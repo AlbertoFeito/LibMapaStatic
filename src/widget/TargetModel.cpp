@@ -316,6 +316,16 @@ void TargetModel::setDefaultLabelOffsetPx(const QPointF &offsetPx)
     emit changed();
 }
 
+// Cambia el halo por defecto de los rotulos y repinta. Un color invalido = el de siempre.
+void TargetModel::setDefaultLabelHaloColor(const QColor &color)
+{
+    const QColor nuevo = color.isValid() ? color : QColor(255, 255, 255, 200);
+    if (m_defaultLabelHalo == nuevo)
+        return;
+    m_defaultLabelHalo = nuevo;
+    emit changed();
+}
+
 // Cambia el color de un objetivo. false si el id no existe.
 bool TargetModel::setColor(qint64 id, const QColor &color)
 {

@@ -7776,3 +7776,43 @@ entregar en un cambio de pantalla y la secuencia, incluidos estos cambios.
 
 **Estado: hecho y probado en Qt 6; a la espera de la prueba en la app.**
 
+## 193. Sectores y círculos con dueño, ocultos con su objetivo; halo por defecto de los rótulos
+
+Dos peticiones del equipo, que respondió al listado de lo que faltaba tras #51-#53, y la ampliación del
+ejemplo para verlas a ojo.
+
+**Un objetivo oculto oculta también sus sectores y círculos con dueño.** En §192 `setTargetVisible(false)`
+dejaba a la vista los sectores y círculos con `originTargetId`, solo ocultaba anillos y marcaciones. Son una
+extensión visual del objetivo igual que ellos, así que ahora se llevan a la **suspensión** de §188 (existen,
+pero no se ven, no se pinchan y no cuentan como zona vigilada) y reaparecen al mostrarlo. Se resuelve en un
+solo sitio, `MapView::sincronizaDuenos`, que ya se ejecuta con cada cambio del modelo de objetivos: la
+suspensión de un sector es «su objetivo está oculto», y la otra causa, «su objetivo no está» (cambio de
+pantalla), sigue igual. Eso da gratis tres casos: un objetivo que vuelve de un cambio de pantalla con
+`visible = false` deja su sector oculto; un sector creado cuando su objetivo ya está oculto nace suspendido;
+y `removeTarget` sigue llevándose sus sectores. Su zona vigilada, si la había, se deja de vigilar mientras
+tanto (lo hace el mecanismo de §188).
+
+**Halo por defecto: `setDefaultTargetLabelHaloColor` / `defaultTargetLabelHaloColor`.** Con el patrón de
+`setDefaultTargetLabelOffset`: el halo que usan los rótulos de objetivos que no fijaron el suyo, el blanco
+semitransparente de siempre al principio (`TargetModel::effectiveLabelHaloColor`, como `effectiveLabelOffset`).
+Así los objetivos nuevos, y los que se reconstruyen en un cambio de pantalla, nacen legibles sin que la app
+guarde el halo en cada `MapTarget`. El color propio (`MapTarget::labelHaloColor`) sigue mandando; un color
+inválido vuelve al blanco de siempre; con alfa 0, sin halo. Es un ajuste de la librería: sobrevive al cambio de
+pantalla.
+
+**No se hizo:** los rótulos de caja fija (inicio y fin de ruta, medida en vivo, origen del historial, escala
+gráfica) siguen sin configurarse: «ya se leen bien»; se pedirán con el mismo patrón si alguno se pierde sobre
+satélite. Tampoco `targetTrail(id)`, ni el archivo de seguimiento. Las ideas aparcadas están ahora en
+`docs/PENDIENTES.md`.
+
+**Ejemplo `cambio_pantalla`:** nuevo grupo «5. Por objetivo»: ocultar A-0 (con su sector y sus anillos), traza
+propia de A-1, halo de A-2 —cuyo formulario tiene el texto blanco, el caso que lo motivó— y halo por defecto, y
+quitar un atributo. Hace de app de verdad: antes de cambiar de pantalla recoge la **foto** de `targets()`, así
+que todo sobrevive a la ida y vuelta, y `--comprobar` lo verifica (incluido que el sector vuelve oculto con su
+objetivo).
+
+**Tests:** `hiddenTargetSuspendsItsSectorsAndDefaultHalo` (widget) y `defaultLabelHaloAndOwnOverride`
+(modelo). 33 tests; `probar_instalacion.sh` pasa.
+
+**Estado: hecho y probado en Qt 6; a la espera de la prueba en la app.**
+

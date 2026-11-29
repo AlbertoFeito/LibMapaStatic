@@ -14,6 +14,10 @@
 //   - SELECCIONAR SIN RESALTAR: una red de lineas con MapFeature::highlightWhenSelected.
 //   - CAJA DE LOS ROTULOS: fondo, borde y halo de los rotulos de entidades (FeatureStyle) y,
 //     si se pide, de los anillos y la cuadricula (MapWidget::setLabelBoxStyle).
+//   - POR OBJETIVO: ocultar A-0 (con su sector y sus anillos), darle a A-1 una traza propia, cambiar
+//     el halo del rotulo de A-2 (de texto blanco) y el halo por defecto de todos, y quitar un
+//     atributo (MapTarget::visible, trailLength, labelHaloColor, removeTargetAttribute). Todo
+//     sobrevive al cambio de pantalla porque la app hace la FOTO de targets() antes de cambiar.
 //
 //   cambio_pantalla [paquete de datos]   (por defecto: <exe>/datos)
 //   cambio_pantalla <paquete> --comprobar
@@ -47,6 +51,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <optional>
 #include <cstring>
 
 using namespace libmapa;
@@ -138,6 +143,28 @@ public:
     const QVector<Guardado> &guardados(char pantalla) const { return pantalla == 'A' ? m_a : m_b; }
     void paraElReloj() { m_tic.stop(); }
 
+    // Los controles «por objetivo» sobre A-0 (ocultar), A-1 (traza), A-2 (halo) y el halo por
+    // defecto. Los usan el panel y --comprobar. Devuelven false si ese objetivo no esta en el mapa
+    // (la pantalla visible es la otra). El cambio queda en la LIBRERIA; la app lo recoge en la
+    // foto de targets() al cambiar de pantalla.
+    bool ocultaA0(bool ocultar) { return m_mapa->setTargetVisible(kIdA, !ocultar); }
+    bool trazaDeA1(std::optional<int> largo)
+    {
+        return largo ? m_mapa->setTargetTrailLengthFor(kIdA + 1, *largo)
+                     : m_mapa->clearTargetTrailLengthFor(kIdA + 1);
+    }
+    bool haloDeA2(std::optional<QColor> halo)
+    {
+        return halo ? m_mapa->setTargetLabelHaloColor(kIdA + 2, *halo)
+                    : m_mapa->clearTargetLabelHaloColor(kIdA + 2);
+    }
+    void haloPorDefecto(const QColor &halo) { m_mapa->setDefaultTargetLabelHaloColor(halo); }
+    bool quitaEstadoDeA0() { return m_mapa->removeTargetAttribute(kIdA, QStringLiteral("estado")); }
+    bool ponEstadoDeA0()
+    {
+        return m_mapa->setTargetAttribute(kIdA, QStringLiteral("estado"), QStringLiteral("activo"));
+    }
+
     // Opciones del cambio de pantalla (las casillas del panel), para --comprobar.
     void ponOpciones(bool silenciosa, bool conservar, bool historia)
     {
@@ -169,6 +196,7 @@ public:
     // la otra informacion, segun las casillas del panel.
     void muestra(char pantalla)
     {
+        guardaFoto();
         const bool silenciosa = m_silenciosa->isChecked();
         const bool conservar = m_conservar->isChecked();
         const bool conHistoria = m_historia->isChecked();
@@ -243,6 +271,27 @@ public:
     }
 
 private:
+    // La FOTO del paso B de la guia: lo que el operador y la app han cambiado en la librería
+    // (formulario arrastrado, visible, traza propia, halo, atributos) vuelve al almacen de la app
+    // ANTES de borrar, para que lo cargue con el objetivo. La posicion no se toca: el almacen
+    // la lleva al dia aunque la pantalla este oculta.
+    void guardaFoto()
+    {
+        for (const MapTarget &t : m_mapa->targets()) {
+            for (QVector<Guardado> *pantalla : {&m_a, &m_b}) {
+                for (Guardado &g : *pantalla) {
+                    if (g.objetivo.id != t.id)
+                        continue;
+                    const QGeoCoordinate posicion = g.objetivo.position;
+                    const double rumbo = g.objetivo.headingDeg;
+                    g.objetivo = t;
+                    g.objetivo.position = posicion;
+                    g.objetivo.headingDeg = rumbo;
+                }
+            }
+        }
+    }
+
     // Zona vigilada alrededor del centro: los objetivos que caen dentro dan la alarma.
     void creaZona()
     {
@@ -341,6 +390,16 @@ private:
             a.objetivo.id = kIdA + i;
             a.objetivo.kind = QStringLiteral("A");
             a.objetivo.label = QStringLiteral("A-%1").arg(i);
+            a.objetivo.attributes.insert(QStringLiteral("estado"), QStringLiteral("activo"));
+            if (i == 2) {
+                // Un formulario de texto BLANCO: con el halo blanco de siempre apenas se lee.
+                TargetLabelSegment seg;
+                seg.text = QStringLiteral("A-2 (texto blanco)");
+                seg.color = QColor(255, 255, 255);
+                TargetLabelLine linea;
+                linea.segments.append(seg);
+                a.objetivo.labelContent.append(linea);
+            }
             a.objetivo.color = QColor(0xff, 0x8f, 0x00);
             a.objetivo.headingDeg = 36.0 * i;
             a.objetivo.position = kCentro.atDistanceAndAzimuth(4000.0 + 2500.0 * i, 36.0 * i);
@@ -479,6 +538,71 @@ private:
         for (QCheckBox *c : {m_borde, m_halo, m_global})
             connect(c, &QCheckBox::toggled, this, [this] { aplicaRotulos(); });
         col->addWidget(g4);
+
+        // --- 5. Por objetivo --------------------------------------------------------
+        auto *g5 = new QGroupBox(tr("5. Por objetivo (en la pantalla A)"));
+        auto *l5 = new QVBoxLayout(g5);
+        auto *ocultar = new QCheckBox(tr("Ocultar A-0 (con su sector y sus anillos)"));
+        connect(ocultar, &QCheckBox::toggled, this, [this](bool on) {
+            if (!ocultaA0(on))
+                anota(tr("A-0 no está en el mapa (la pantalla visible es la B)"));
+            else
+                anota(on ? tr("A-0 oculto: sin símbolo, sector ni anillos; sigue en la zona y en el historial")
+                         : tr("A-0 visible otra vez"));
+        });
+        l5->addWidget(ocultar);
+        auto *fila = new QHBoxLayout;
+        auto *propia = new QCheckBox(tr("Traza propia de A-1:"));
+        auto *largo = new QSpinBox;
+        largo->setRange(-1, 500);
+        largo->setValue(5);
+        largo->setSpecialValueText(tr("toda"));
+        fila->addWidget(propia);
+        fila->addWidget(largo);
+        l5->addLayout(fila);
+        const auto aplicaTraza = [this, propia, largo] {
+            const bool ok = trazaDeA1(propia->isChecked() ? std::optional<int>(largo->value())
+                                                           : std::nullopt);
+            anota(ok ? tr("Traza de A-1: %1 puntos").arg(m_mapa->targetTrailLengthFor(kIdA + 1))
+                     : tr("A-1 no está en el mapa"));
+        };
+        connect(propia, &QCheckBox::toggled, this, aplicaTraza);
+        connect(largo, QOverload<int>::of(&QSpinBox::valueChanged), this, [propia, aplicaTraza] {
+            if (propia->isChecked())
+                aplicaTraza();
+        });
+        auto *f5 = new QFormLayout;
+        auto *haloA2 = new QComboBox;
+        haloA2->addItems({tr("El por defecto"), tr("Negro"), tr("Rojo oscuro"), tr("Sin halo")});
+        auto *haloTodos = new QComboBox;
+        haloTodos->addItems({tr("Blanco de siempre"), tr("Negro"), tr("Sin halo")});
+        f5->addRow(tr("Halo de A-2 (texto blanco)"), haloA2);
+        f5->addRow(tr("Halo por defecto de todos"), haloTodos);
+        l5->addLayout(f5);
+        connect(haloA2, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
+            const std::optional<QColor> colores[] = {std::nullopt, QColor(0, 0, 0, 255),
+                                                     QColor(120, 0, 0, 255), QColor(0, 0, 0, 0)};
+            if (!haloDeA2(colores[i]))
+                anota(tr("A-2 no está en el mapa"));
+        });
+        connect(haloTodos, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
+            const QColor colores[] = {QColor(), QColor(0, 0, 0, 255), QColor(0, 0, 0, 0)};
+            haloPorDefecto(colores[i]);
+        });
+        auto *filaAtributo = new QHBoxLayout;
+        auto *quita = new QPushButton(tr("Quitar «estado» de A-0"));
+        auto *pone = new QPushButton(tr("Volver a ponerlo"));
+        filaAtributo->addWidget(quita);
+        filaAtributo->addWidget(pone);
+        l5->addLayout(filaAtributo);
+        connect(quita, &QPushButton::clicked, this, [this] {
+            anota(quitaEstadoDeA0() ? tr("Atributo «estado» quitado de A-0 (la clave ya no está)")
+                                    : tr("A-0 no tiene «estado» o no está en el mapa"));
+        });
+        connect(pone, &QPushButton::clicked, this, [this] {
+            anota(ponEstadoDeA0() ? tr("Atributo «estado» puesto en A-0") : tr("A-0 no está en el mapa"));
+        });
+        col->addWidget(g5);
 
         // --- Registro --------------------------------------------------------------
         m_registro = new QPlainTextEdit;
@@ -695,6 +819,69 @@ int comprobar(Ventana &v)
     v.muestra('B');
     v.muestra('A');
     exige(v.alarmas() > alarmas, "sin carga silenciosa deberian repetirse las alarmas", &fallos);
+
+    // --- 1b. Lo propio de cada objetivo, y que sobrevive al cambio de pantalla -----------
+    // Todo esto se cambia en la LIBRERIA; la foto de targets() lo lleva al almacen de la app antes
+    // de borrar, y vuelve con el objetivo.
+    v.ponOpciones(true, true, true);
+    const auto sectorBajoElCursor = [&] {
+        const auto a0 = m->target(kIdA);
+        if (!a0)
+            return false;
+        const QPoint p = pixelDe(m, a0->position.atDistanceAndAzimuth(4000.0, 60.0));
+        for (const MapHitFeature &f : m->hitTest(p).features)
+            if (f.id == v.sector())
+                return true;
+        return false;
+    };
+    m->setCenter(m->target(kIdA)->position);
+    esperaRepintado(m);
+    exige(sectorBajoElCursor(), "el sector de A-0 deberia estar bajo el cursor", &fallos);
+
+    exige(v.quitaEstadoDeA0(), "no se pudo quitar el atributo de A-0", &fallos);
+    exige(!m->target(kIdA)->attributes.contains(QStringLiteral("estado")),
+          "removeTargetAttribute dejo la clave", &fallos);
+    exige(!v.quitaEstadoDeA0(), "quitar el atributo dos veces deberia dar false", &fallos);
+    exige(v.trazaDeA1(7) && m->targetTrailLengthFor(kIdA + 1) == 7, "no se pudo dar traza propia a A-1",
+          &fallos);
+    exige(v.haloDeA2(QColor(0, 0, 0, 255)) && m->targetLabelHaloColor(kIdA + 2) == QColor(0, 0, 0, 255),
+          "no se pudo cambiar el halo de A-2", &fallos);
+    v.haloPorDefecto(QColor(0, 0, 0, 255));
+    exige(m->defaultTargetLabelHaloColor() == QColor(0, 0, 0, 255), "no se fijo el halo por defecto",
+          &fallos);
+    exige(v.ocultaA0(true) && !m->isTargetVisible(kIdA), "no se pudo ocultar A-0", &fallos);
+    exige(!sectorBajoElCursor(), "el sector de A-0 deberia ocultarse con su objetivo", &fallos);
+    exige(m->target(kIdA).has_value() && m->targetHistory(kIdA).size() > 1,
+          "ocultar A-0 no es borrarlo: su historial deberia seguir", &fallos);
+
+    // Ida y vuelta de pantalla: nada de lo anterior se pierde.
+    v.muestra('B');
+    exige(!v.ocultaA0(true), "en la pantalla B, A-0 no esta en el mapa", &fallos);
+    v.muestra('A');
+    exige(m->target(kIdA).has_value() && !m->isTargetVisible(kIdA), "A-0 deberia volver oculto",
+          &fallos);
+    exige(!sectorBajoElCursor(), "el sector de A-0 deberia volver oculto con su objetivo", &fallos);
+    exige(m->targetTrailLengthFor(kIdA + 1) == 7, "la traza propia de A-1 se perdio", &fallos);
+    exige(m->targetLabelHaloColor(kIdA + 2) == QColor(0, 0, 0, 255), "el halo de A-2 se perdio",
+          &fallos);
+    exige(m->defaultTargetLabelHaloColor() == QColor(0, 0, 0, 255),
+          "el halo por defecto es de la libreria y deberia seguir", &fallos);
+    exige(!m->target(kIdA)->attributes.contains(QStringLiteral("estado")),
+          "el atributo quitado no deberia volver", &fallos);
+
+    // Mostrado otra vez, el sector reaparece solo.
+    exige(v.ocultaA0(false) && m->isTargetVisible(kIdA), "no se pudo mostrar A-0", &fallos);
+    exige(sectorBajoElCursor(), "el sector de A-0 deberia reaparecer con su objetivo", &fallos);
+    exige(v.ponEstadoDeA0(), "no se pudo volver a poner el atributo", &fallos);
+
+    // Volver a lo de siempre.
+    exige(v.trazaDeA1(std::nullopt) && m->targetTrailLengthFor(kIdA + 1) == m->targetTrailLengthFor(kIdA),
+          "A-1 deberia volver a la traza global", &fallos);
+    exige(v.haloDeA2(std::nullopt) && !m->targetLabelHaloColor(kIdA + 2).has_value(),
+          "A-2 deberia volver al halo por defecto", &fallos);
+    v.haloPorDefecto(QColor());
+    exige(m->defaultTargetLabelHaloColor() == QColor(255, 255, 255, 200),
+          "un color invalido deberia volver al blanco de siempre", &fallos);
 
     // Sin historia, la trayectoria empieza de cero; sin conservar, el sector se pierde.
     v.ponOpciones(true, false, false);
