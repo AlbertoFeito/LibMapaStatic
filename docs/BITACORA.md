@@ -7816,3 +7816,30 @@ objetivo).
 
 **Estado: hecho y probado en Qt 6; a la espera de la prueba en la app.**
 
+## 194. `cambio_pantalla` guardaba sus entidades y las duplicaba en cada arranque
+
+Primera prueba del ejemplo en Windows con un mapa real: «cuando señalo un rótulo salen tres». No era un fallo de
+dibujado (los rótulos se pintan una vez por entidad, en `LabelLayer`), sino **entidades duplicadas**: la tercera
+ejecución tenía tres copias de cada una.
+
+**Causa.** Un paquete con base de entidades activa la **persistencia automática** (`MapConfig::autosaveFeatures`,
+por defecto `true`): cada entidad creada se guarda y, al abrir, se recarga. El ejemplo crea sus zonas, su línea, su
+red, sus fuentes y su sector **en cada arranque**, así que cada ejecución guardaba las suyas y la siguiente las
+recargaba y las volvía a crear. Los desplazamientos de rótulo que arrastraste también se guardan, por eso las copias
+aparecían en sitios distintos, con su línea guía. Los otros ejemplos que montan sus propios datos
+(`medidor_campo`, `vigilancia_zonas`, `editor_rutas`...) ya ponen `autosaveFeatures = false`; este no.
+
+**Reproducido** con un paquete que declara `features.file`: tres ejecuciones dejaban 3, 6 y 9 `fuente`, 3, 6 y 9
+`zona`... (sector y objetivos no se acumulan: el sector de un objetivo se quita al abrir porque aún no hay objetivo).
+
+**Arreglo.** `cfg.autosaveFeatures = false` en el ejemplo, con su comentario. Con él, tres ejecuciones seguidas no
+crean ninguna base de entidades. `--comprobar` pasa con los tres paquetes de prueba.
+
+**Dónde queda lo ya guardado.** La base de entidades de un paquete **no** está en la carpeta del paquete (puede ser de
+solo lectura): `DataPackage::resolveFeaturesPath` la pone en `AppDataLocation/<id del paquete>/<features.file>`, y
+`AppDataLocation` incluye el nombre de la aplicación. Por eso la del ejemplo (`.../cambio_pantalla/...`) está aparte
+de la de la app real, salvo que `features.file` del paquete sea una ruta **absoluta**: entonces el ejemplo escribió
+en la base de la app. El caso a revisar antes de borrar nada.
+
+**Estado: corregido; las copias que ya hubiera guardadas hay que borrarlas a mano (ver arriba).**
+

@@ -93,6 +93,12 @@ public:
     {
         MapConfig cfg;
         cfg.dataDir = datos;
+        // Las entidades de este ejemplo (zonas, linea, red, fuentes, sector) se crean de nuevo en
+        // cada arranque: con el guardado automatico (el de siempre si el paquete trae una base de
+        // entidades), cada ejecucion las GUARDARIA y la siguiente las recargaria y volveria a
+        // crear, acumulando copias (y rotulos repetidos). Como los demas ejemplos que montan sus
+        // propios datos, no toca la base de entidades del paquete.
+        cfg.autosaveFeatures = false;
         m_mapa = new MapWidget(cfg, this);
         if (!m_mapa->isReady()) {
             QMessageBox::critical(this, tr("Mapa"), m_mapa->lastError());
