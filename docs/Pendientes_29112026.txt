@@ -1,0 +1,91 @@
+Emitido: domingo 29-11-2026 00:28 (hora del sistema)
+
+LO QUE FALTA
+============
+Estado de partida: todo lo acordado está implementado y fusionado en main (PR #51, #52 y #53).
+Compila y pasa los 33 tests con Qt 6, y el CI de Qt 5.14 está en verde. No hay ningún PR abierto.
+Lo que queda es lo siguiente, en cuatro grupos: decisiones que os tocan a vosotros, cosas que
+solo se pueden comprobar en vuestra app o en vuestro PC, limitaciones conocidas y mejoras
+posibles.
+
+
+## A. DECISIONES ABIERTAS (necesito vuestra respuesta para hacerlas)
+
+1. Un objetivo oculto y sus sectores/círculos con dueño.
+   Hoy, setTargetVisible(id, false) oculta los anillos, las marcaciones y las líneas CPA del
+   objetivo, como se pidió. Los SECTORES y CÍRCULOS con dueño (MapFeature::originTargetId) siguen
+   a la vista, aunque el objetivo no se vea. Si queréis que también se oculten, se resuelve con
+   el mecanismo de "suspendidos" que ya existe (no se ven, no se pinchan, no cuentan como zona).
+   RESPUESTA: ______________________________________________________________
+
+2. Rótulos que siguen con su caja fija (fondo blanco, sin configurar).
+   Son: los de inicio y fin de ruta, el de la medida en vivo, el del origen del historial y la
+   escala gráfica. Los de entidades, anillos, marcaciones, cuadrícula y proximidad ya se
+   configuran. ¿Os hace falta configurar alguno de los que quedan?
+   RESPUESTA: ______________________________________________________________
+
+3. Halo por defecto para todos los objetivos.
+   Hoy el halo del rótulo se cambia objetivo a objetivo (setTargetLabelHaloColor). Si alguna vez
+   hace falta uno por defecto para todos, se añade setDefaultTargetLabelHaloColor, con el mismo
+   patrón que setDefaultTargetLabelOffset. ¿Hace falta ya?
+   RESPUESTA: ______________________________________________________________
+
+
+## B. COMPROBACIONES QUE SOLO PODÉIS HACER VOSOTROS
+
+1. Prueba en la app real. Es lo principal que falta. Qué mirar:
+   - Cambio de pantalla: las trayectorias vuelven enteras (incluido lo recorrido mientras no se
+     veían), no saltan alarmas de zona al volver, los sectores y anillos de cada objetivo siguen
+     ahí y ningún objetivo aparece resaltado sin haberlo tocado.
+   - Clic derecho donde coinciden varias entidades: el menú recibe todas en hit.features.
+   - La red de coordenadas y las zonas con highlightWhenSelected = false: no se encienden al
+     tocarlas, pero la señal llega.
+   - Rótulos: fondo, borde y halo se ven como queréis sobre vuestro mapa. La legibilidad de un
+     rótulo sin caja sobre fotografía aérea solo se juzga a ojo.
+   - Por objetivo: ocultar uno, darle traza propia (y ampliarla), cambiarle el halo y quitarle
+     un atributo.
+   La guía de qué entregar y en qué orden está en docs/CAMBIO_DE_PANTALLA.md. El ejemplo
+   examples/cambio_pantalla sirve para ver a ojo lo de las dos primeras entregas.
+
+2. Compilar y pasar los tests en Windows con MinGW (Qt 6.11). Solo se ha verificado con GCC en
+   Linux (Qt 6) y con el CI de Qt 5.14 y 5.15. En vuestro PC: git pull origin main, CMake y
+   Recompilar todo en Qt Creator, y ctest en la carpeta de build (debe dar 33 de 33).
+
+3. Rendimiento del cambio de pantalla con unos 1000 objetivos y 150 entidades. Se estimó
+   despreciable, pero NO se ha medido. Si el cambio se nota lento, hay que medirlo.
+
+4. Memoria. Un punto de historial son 24 bytes: 1000 objetivos con 5000 puntos son unos 120 MB
+   en la librería, más la copia del almacén de la app. Es una estimación, no una medición.
+
+
+## C. LIMITACIONES CONOCIDAS (acordadas o por diseño; no son errores)
+
+1. Los campos nuevos NO se guardan en la BD de entidades: ni los del rótulo (labelBackground,
+   labelBorderColor, labelHaloColor...) ni highlightWhenSelected. Tampoco se guardaba labelColor.
+   La app los pone al crear o cargar cada entidad.
+2. Una entidad con highlightWhenSelected = false tampoco muestra tiradores de vértice al editarla.
+   Para editarla a mano, ponerle el resaltado mientras tanto.
+3. Las alertas de zona y de proximidad de una pantalla oculta no saltan: sus objetivos no están en
+   la librería (decisión aceptada).
+4. No se guarda nada a disco: tras un reinicio se empieza de cero. Un archivo de seguimiento en el
+   núcleo (todos los puntos de todos los objetivos, para reproducción y análisis) quedó aparcado
+   porque no hace falta sin persistencia.
+5. Si el historial que entrega la app supera setTargetHistoryLimit (5000 puntos por defecto), se
+   aclara una vez. Para conservarlo entero, subir el tope antes de cargar.
+6. La app guarda el almacén: mientras una pantalla está oculta, es la app quien acumula sus
+   posiciones e historial. La librería no recuerda lo que no se ve.
+7. La traza dibujada de un objetivo no se puede leer desde MapWidget (no hay un targetTrail(id)).
+   Los tests la comprueban en el modelo y, en el widget, por la imagen.
+8. No hay reemplazo en bloque de objetivos (setTargets): se cargan uno a uno con addTarget. A la
+   escala de 1000 objetivos y 150 entidades se estimó que no hace falta.
+
+
+## D. MEJORAS POSIBLES (nadie las ha pedido todavía)
+
+1. Ampliar examples/cambio_pantalla para ver también lo de la última entrega: botones para ocultar
+   un objetivo, cambiar su traza y su halo, y quitarle un atributo.
+2. MapWidget::targetTrail(id), si la app necesita leer la traza que se está dibujando.
+3. Anotar estas ideas en docs/PENDIENTES.md (el archivo de ideas aparcadas del proyecto), si
+   queréis que consten allí.
+4. Archivo de seguimiento en el núcleo, con reproducción y análisis desde disco, si algún día hace
+   falta sobrevivir a un reinicio (ver C.4).
