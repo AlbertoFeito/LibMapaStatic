@@ -12,6 +12,10 @@ cambio_pantalla <paquete> --captura=img.png abre, guarda una imagen y sale
 Se compila como los demás ejemplos, contra libmapa **instalada**
 (`cmake -S examples -B build-examples -DCMAKE_PREFIX_PATH=<prefijo>`, o `cambio_pantalla.pro`).
 
+**No guarda nada:** las entidades se crean en cada arranque (`autosaveFeatures = false`), así que no deja
+copias en la base de entidades del paquete ni en la carpeta de datos del usuario, y puedes ejecutarlo
+cuantas veces quieras.
+
 ## Qué hay en el mapa
 
 - Dos «informaciones» de objetivos: **A** (naranja, ids 100–109) y **B** (verde azulado, ids
