@@ -1,0 +1,165 @@
+Emitido: viernes 04-12-2026 16:30 (hora del sistema)
+
+ANÁLISIS DE LAS CONSIDERACIONES A LAS 25 PROPUESTAS GENÉRICAS
+=============================================================
+Documentos analizados:
+  - "Las 25 propuestas genéricas, explicadas con ejemplos" (2026-12-01).
+  - "Consideraciones al documento" (las respuestas punto por punto).
+Contrastado con el código de libmapa / LibMapaStatic (main, tras el PR #56).
+Sin cambios de código.
+
+Dos rectificaciones a mi primera lectura, hecha sin el documento original:
+  - El punto 3 es la carga en lote (setTargets), no "restaurar tráfico guardado".
+  - Los puntos 13 y 14 son el motor de simbología por reglas y los estilos JSON.
+
+
+## 1. El documento da por inexistente algo que ya existe
+
+Punto 16 (línea de visión): lo propone como nuevo. Ya está: lineOfSight, viewshed y perfil
+  de elevación en Elevation.h.
+
+Punto 17 (perfil de elevación): ya está.
+
+Punto 15 (zonas circulares): dice que watchZone solo acepta polígonos. Por el código parece
+  falso: MapFeature::isArea() incluye círculos y sectores, y watchZone exige isArea(). No hay
+  un test específico que lo confirme; se puede añadir.
+
+Punto 4 (caché de teselas): la caché ya existe para teselas ráster (TileCache). Lo nuevo sería
+  la de teselas vectoriales ya renderizadas, que consta en docs/PENDIENTES.md.
+
+Puntos 20 y 21 (PMTiles y GDAL/OGR): no hay ninguno de los dos.
+  - GDAL es una dependencia pesada para compilar en MinGW, MSVC y GCC, y el proyecto evita
+    dependencias externas (por eso lleva miniz). Mejor con lectores propios.
+  - PMTiles tiene un formato sencillo y se podría leer sin dependencias.
+
+
+## 2. Puntos con matiz de las consideraciones
+
+Punto 1. Índice espacial R-tree y proximidad
+  Su opinión: hay que considerar la altura; en radares primarios suele ser 0, y el índice debe
+  tenerlo en cuenta para potenciar la exactitud de x,y.
+  Código: no hay altura en ningún cálculo (QGeoCoordinate la admite, pero nada la usa; el CPA
+  es horizontal, en un plano tangente). targetAt recorre todos los objetivos; la proximidad
+  compara por pares con descarte rápido.
+  Propuesta: índice 2D con filtro vertical opcional, no un índice 3D. "Altura 0" no debe
+  equivaler a "sin dato": usar NaN para "sin dato". CPA en 3D solo si AMBOS objetivos tienen
+  altura válida; con un primario el cálculo sigue horizontal y exacto. Con ~1000 objetivos el
+  índice no parece necesario (no está medido).
+
+Punto 3. Carga en lote (setTargets)
+  Su opinión: válido para cambio de pantalla o historial de un día; no válido al abrir la app
+  con el tráfico guardado (en tiempo real, tras un intervalo largo nadie está donde estaba).
+  Código: el documento dice que se repinta 1000 veces, pero los repintados ya se agrupan cada
+  33 ms. El coste real está en evaluar zonas y proximidad en cada alta: con alertas de
+  proximidad activas, cargar N objetivos cuesta del orden de N^2/2 comparaciones de pares
+  (estimado, sin medir).
+  Propuesta: sí al lote, con UNA evaluación de zonas y proximidad al final. No restaurar
+  tráfico al abrir (coincide con lo ya decidido: tras un reinicio se empieza de cero).
+
+Puntos 6 y 25. Archivo de seguimiento y grabación del flujo
+  Su opinión: potenciarlos; sirven de control de objetivo y de base para una IA o un sistema
+  experto. Definir "flujo de datos"; grabar "tal como sale" mejor que "tal como llega", o "tal
+  como llega" solo de la fuente que elija el operador. Útil como control objetivo diario.
+  Propuesta: de acuerdo con "tal como sale": es lo que la app entrega a la librería por
+  addTarget / updateTarget con hora, y vale igual con una o con diez fuentes. "Tal como llega"
+  es nivel libtelemetria, por fuente elegida. Un fichero por día encaja con el control diario.
+  Para que sirva a una IA, registrar también los EVENTOS (alertas, acciones del operador).
+  Esto cambia la prioridad del archivo que quedó aparcado (docs/PENDIENTES.md).
+
+Puntos 7 y 9. Modelo temporal y atenuación por antigüedad
+  Su opinión: el lapso nuevo-viejo y otros valores dependen del tipo de medio.
+  Código: la librería no tiene concepto de contacto perdido (lo hace la app, p. ej. el ejemplo
+  monitor_trafico, con un tiempo único). Hoy solo atenúa a opacidad 0,25 lo que no pasa el
+  filtro en modo "tenue".
+  Propuesta: umbrales POR kind (nuevo, viejo, perdido) y una consulta de la edad de cada
+  objetivo. Atenuar por edad cambia el aspecto sola: que sea opt-in, visible y reversible.
+
+Punto 10. Motor de reglas y alertas
+  Su opinión: reservas con las alarmas y su empleo; la culpa no puede ser de la alarma.
+  Propuesta: que las alertas sean AVISOS, nunca acciones automáticas. Cada una con su regla,
+  sus datos y su hora, con confirmación del operador y todo registrado.
+
+Punto 11. Declutter con prioridad
+  Su opinión: ocultar rótulo, no agrupar; la marcación no se oculta ni se agrupa; el operador
+  elige qué mostrar por tipo de objetivo o de fuente; criterio automático: las primeras n
+  marcas (2 o 3) siempre muestran rótulo.
+  Código: casi todo coincide. Hoy se omite el RÓTULO (no el símbolo) por celda de 40 px y por
+  presupuesto de 150 objetivos; la agrupación está apagada por defecto.
+  Falta: poder FIJAR un rótulo (que salte el declutter y el presupuesto; hoy solo lo saltan el
+  seleccionado y el agarrado) y ocultar solo los rótulos por tipo o fuente.
+
+Punto 13. Simbología por reglas (motor)
+  Su opinión: NO de acuerdo; el color implica información, debe estar definido con exactitud y
+  toda variación ejecutarla el operador y quedar registrada.
+  Propuesta: de acuerdo, no meterlo en el núcleo. Ya existe setTargetSymbolProvider, que deja
+  el símbolo y su color en manos de la app: rígido y controlado por programa.
+
+Punto 14. Estilos JSON
+  Su opinión: válido siempre que no desvirtúe la información; rígido y controlado por el
+  programa.
+  Propuesta: que el estilo afecte SOLO al mapa base (día, noche, carta). Los símbolos y colores
+  de los objetivos quedan fuera. En docs/ ya hay estilo_vectorial.json y estilo_hibrido.json;
+  no se han leído para ver hasta dónde llegan.
+
+Punto 18. Densidad y rutas habituales
+  Pregunta: "en el pasado", ¿de qué intervalo?
+  Propuesta: lo elige el operador, con presets (1 h, 24 h, 7 días, rango libre). Depende de
+  cuánta historia guarde el archivo del punto 6.
+
+Punto 19. Geocodificación inversa
+  Su opinión: seleccionable por menú. Código: no existe (consta en PENDIENTES).
+
+Punto 22. Vigilancia de la pantalla oculta
+  Su opinión: válido, puede tener múltiples usos.
+  Código: cambia lo aceptado en el cambio de pantalla (las alertas de la pantalla oculta no
+  saltan). ZoneMonitor y ProximityMonitor ya están en el NÚCLEO, sin ventana; lo que está dentro
+  del widget es TargetModel.
+
+Punto 24. Atlas impreso
+  Su opinión: que en impresión se pueda elegir blanco y negro o color.
+  Código: exportView no tiene esa opción. Sencillo en imagen; más trabajo en PDF vectorial,
+  porque hay que convertir cada color al pintar.
+
+Puntos 2, 4, 5, 8, 12, 15, 16, 17, 20, 21, 23: "Ok válido" sin matiz (ver sección 1 para lo que
+ya existe). El punto 2 (PROJ) añadiría otra dependencia pesada: mismo criterio que GDAL.
+
+
+## 3. Cómo compatibilizarlo en un todo único
+
+Los puntos 6, 7, 8, 10, 22 y 25 necesitan lo mismo: un MOTOR DE SEGUIMIENTO SIN VENTANA en el
+núcleo (modelo de objetivos, zonas, proximidad, archivo, reglas), con el mapa como un consumidor
+más. Empezar por ahí evita construir cada cosa dos veces.
+
+Reglas de diseño comunes (las que enuncian las consideraciones finales):
+  1. La librería pone MECANISMOS; la app pone la POLÍTICA (colores, umbrales, qué se muestra).
+  2. Todo lo automático es opt-in, visible y se devuelve al estado primitivo con una sola
+     llamada (propuesta: resetTargetDisplay()).
+  3. Todo cambio de lo que se muestra o se alerta queda REGISTRADO (qué, quién, cuándo). El
+     archivo del punto 6 es el sitio natural.
+  4. La decisión final es del operador; lo automático es una ayuda.
+  5. Accesible para un operador de nivel medio y sin quitarle la atención del objetivo
+     fundamental.
+
+
+## 4. Decisiones que necesito
+
+1. ¿Empezamos por el motor sin ventana (puntos 6, 22, 25), o primero lo pequeño: fijar rótulo
+   (11), lote (3) y altura (1)?
+   RESPUESTA: ______________________________________________________________
+
+2. ¿Confirmáis descartar el punto 13 (motor de simbología por reglas) en el núcleo?
+   RESPUESTA: ______________________________________________________________
+
+3. ¿Qué intervalo por defecto para la densidad histórica (punto 18)?
+   RESPUESTA: ______________________________________________________________
+
+4. Altura: ¿qué tipos de objetivo traen altura y velocidad vertical, además de los primarios?
+   RESPUESTA: ______________________________________________________________
+
+5. Definir "flujo de datos" (puntos 6 y 25): ¿"tal como sale" por defecto, y "tal como llega"
+   solo de la fuente que elija el operador?
+   RESPUESTA: ______________________________________________________________
+
+6. Nota final ("¿con lo de Feito o con lo tuyo?"): el documento usa ejemplos de SATA-1, Sas-3 y
+   codeS, pero la librería es una sola. ¿A qué dos cosas se refiere la pregunta?
+   RESPUESTA: ______________________________________________________________
