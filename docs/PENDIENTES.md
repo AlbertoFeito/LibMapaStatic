@@ -74,6 +74,11 @@ está pedida todavía; se retoman si la prueba en la app real las pide.
 
 - **`MapWidget::targetTrail(id)`**: leer la traza que se está dibujando. Solo si la app lo necesita; hoy
   los tests la comprueban en el modelo y, en el widget, por la imagen.
+- **Archivo de seguimiento configurable (decisión del 05-12-2026)**: que la app elija si se guarda la salida
+  procesada (lo que entrega a la librería) y/o lo crudo de cada fuente independiente (para simular y probar el
+  sistema entero), un fichero por día. Necesita el concepto de «fuente» y un diseño aparte; sin hacer.
+- **Intervalo de la densidad histórica (punto 18)**: configurable desde la app (presets 1 h / 24 h / 7 días);
+  depende del archivo de arriba.
 - **Archivo de seguimiento en el núcleo**: todos los puntos de todos los objetivos a SQLite, con
   reproducción y análisis desde disco, para sobrevivir a un reinicio. Sin persistencia no hace falta
   (análisis del 12-11-2026 en `docs/Objetivos_trayectoria_preguntas_respuestas_12112026.txt`).

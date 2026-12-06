@@ -235,6 +235,10 @@ private slots:
     //! Alertas CPA/TCPA: dos objetivos en rumbo de colision, con velocidad dada
     //! por la app o estimada por la traza; señales, lineas y apagado.
     void proximityAlertsWarnOfCloseApproach();
+    //! Perfil por tipo de medio: el CPA usa la altura solo si los dos son aereos.
+    void kindProfileUsesAltitudeInCpa();
+    //! Antiguedad por tipo: umbrales, señal, reloj inyectable y atenuado opt-in.
+    void kindProfileAgeStatesAndDimming();
     //! Anillos de distancia que siguen a un objetivo y marcaciones entre
     //! objetivos que se recalculan al moverse; quitar y limpiar.
     void rangeRingsAndBearingLinesFollowTargets();
@@ -2878,6 +2882,132 @@ void TstMapWidget::proximityAlertsWarnOfCloseApproach()
     w.removeTarget(ida);
     QCOMPARE(terminan.size(), 2);
     QVERIFY(!w.targetCpa(ida, idb).valid);
+}
+
+// Dos "aeronaves" a 500 m en planta y 1000 m de altura: con perfil aereo la alerta de 800 m no
+// salta (distancia en el espacio ~1118 m); sin el perfil de uno de ellos, si (horizontal).
+void TstMapWidget::kindProfileUsesAltitudeInCpa()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(800, 600);
+    w.setZoom(11);
+    w.setCenter(QGeoCoordinate(22.0, -79.97));
+
+    const QDateTime t0 = QDateTime::fromMSecsSinceEpoch(1760000000000LL).toUTC();
+    QGeoCoordinate pa(22.0, -80.0, 0.0);
+    QGeoCoordinate pb = pa.atDistanceAndAzimuth(500.0, 90.0);
+    pb.setAltitude(1000.0);
+    MapTarget a;
+    a.position = pa;
+    a.kind = "aeronave";
+    const qint64 ida = w.addTarget(a, t0);
+    MapTarget b;
+    b.position = pb;
+    b.kind = "aeronave";
+    const qint64 idb = w.addTarget(b, t0);
+
+    // Sin perfil: horizontal, 500 m.
+    QVERIFY(!w.targetCpa(ida, idb).threeD);
+    QVERIFY(qAbs(w.targetCpa(ida, idb).distanceMeters - 500.0) < 1.0);
+
+    TargetKindProfile aereo;
+    aereo.useAltitude = true;
+    w.setTargetKindProfile("aeronave", aereo);
+    QCOMPARE(w.targetKindProfile("aeronave").useAltitude, true);
+    QVERIFY(w.targetCpa(ida, idb).threeD);
+    QVERIFY(qAbs(w.targetCpa(ida, idb).distanceMeters - std::hypot(500.0, 1000.0)) < 1.0);
+
+    // La alerta de 800 m no salta en 3D...
+    w.setProximityAlert(800.0, 600.0);
+    QVERIFY(w.proximityAlerts().isEmpty());
+    // ...ni cuando uno asciende hacia el otro sin llegar a tocarse; si, al cortar el perfil.
+    QVERIFY(w.setTargetVerticalSpeed(ida, 1.0));
+    QVERIFY(w.proximityAlerts().isEmpty());
+    w.removeTargetKindProfile("aeronave");
+    QCOMPARE(w.proximityAlerts().size(), 1);
+    QVERIFY(!w.proximityAlerts().first().cpa.threeD);
+
+    // Volver a ponerlo apaga la alerta de nuevo.
+    w.setTargetKindProfile("aeronave", aereo);
+    QVERIFY(w.proximityAlerts().isEmpty());
+}
+
+// Un buque con umbrales de 60 s (viejo) y 180 s (perdido): el reloj inyectable los recorre, la
+// señal salta en cada cambio y al recibir una posicion nueva vuelve a Fresh; el atenuado es opt-in.
+void TstMapWidget::kindProfileAgeStatesAndDimming()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(800, 600);
+    w.setZoom(11);
+    w.setCenter(QGeoCoordinate(22.0, -79.97));
+
+    qint64 ahora = 1760000000000LL;
+    w.setTargetAgeClock([&ahora] { return ahora; });
+    MapTarget b;
+    b.position = QGeoCoordinate(22.0, -79.97);
+    b.kind = "buque";
+    const qint64 id = w.addTarget(b, QDateTime::fromMSecsSinceEpoch(ahora).toUTC());
+
+    // Sin perfil: siempre Fresh, por antiguo que sea.
+    ahora += 1000000;
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Fresh);
+    QVERIFY(qAbs(w.targetAgeSeconds(id) - 1000.0) < 1e-6);
+    QVERIFY(std::isnan(w.targetAgeSeconds(9999)));
+    ahora = 1760000000000LL;
+
+    TargetKindProfile p;
+    p.staleAfterSeconds = 60.0;
+    p.lostAfterSeconds = 180.0;
+    w.setTargetKindProfile("buque", p);
+    qRegisterMetaType<libmapa::TargetAgeState>();
+    QSignalSpy spy(&w, &MapWidget::targetAgeStateChanged);
+
+    ahora += 30000;
+    w.refreshTargetAges();
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Fresh);
+    QCOMPARE(spy.count(), 0);
+
+    ahora += 40000;   // 70 s
+    w.refreshTargetAges();
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Old);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.last().at(0).toLongLong(), id);
+    QCOMPARE(spy.last().at(1).value<TargetAgeState>(), TargetAgeState::Old);
+    w.refreshTargetAges();                       // sin cambio: no repite
+    QCOMPARE(spy.count(), 1);
+
+    ahora += 120000;  // 190 s
+    w.refreshTargetAges();
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Lost);
+    QCOMPARE(spy.count(), 2);
+
+    // Atenuado: apagado por defecto; con el se repinta distinto, y apagarlo lo devuelve.
+    w.show();
+    QTest::qWait(60);
+    const QImage normal = w.grab().toImage();
+    w.setTargetAgeDimming(true, 0.6, 0.0);
+    QTest::qWait(80);
+    const QImage tenue = w.grab().toImage();
+    QVERIFY(normal != tenue);
+    w.setTargetAgeDimming(false);
+    QTest::qWait(80);
+    QCOMPARE(w.grab().toImage(), normal);
+
+    // Una posicion nueva lo devuelve a Fresh (con su señal).
+    QVERIFY(w.updateTarget(id, QGeoCoordinate(22.001, -79.97), 0.0,
+                           QDateTime::fromMSecsSinceEpoch(ahora).toUTC()));
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Fresh);
+    QCOMPARE(spy.count(), 3);
+    QCOMPARE(spy.last().at(1).value<TargetAgeState>(), TargetAgeState::Fresh);
+
+    // Quitar el perfil deja todo en Fresh; borrar el objetivo olvida su estado.
+    ahora += 200000;
+    w.refreshTargetAges();
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Lost);
+    w.removeTargetKindProfile("buque");
+    QCOMPARE(w.targetAgeState(id), TargetAgeState::Fresh);
 }
 
 // Anillos centrados en un objetivo y una marcacion de ese objetivo a otro: al
