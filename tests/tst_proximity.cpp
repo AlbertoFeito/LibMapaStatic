@@ -27,6 +27,9 @@ private slots:
     void criteriaChangeReevaluates();
     void removalsAreSilentInvalidLeaves();
     void scalesToManyTracks();
+    void cpaUsesAltitudeWhenBothHaveIt();
+    void cpaFallsBackToHorizontalWithoutAltitude();
+    void monitorThreeDOnlyWhenBothAreAerial();
 };
 
 // Punto a \a metros al este (azimut 90) o donde diga \a azimut, desde \a p.
@@ -250,6 +253,81 @@ void TstProximity::scalesToManyTracks()
     QVERIFY(fuerzaBruta > 0);
     qInfo("2000 moviles: %lld ms, %d pares en alerta", ms, fuerzaBruta);
     QVERIFY(ms < 5000);
+}
+
+// Dos aeronaves frente a frente en planta, a 1000 m de diferencia de altura y niveladas: en 3D
+// pasan a 1000 m (todo vertical); en 2D se "chocarian". Una subiendo y otra bajando, se cruzan.
+void TstProximity::cpaUsesAltitudeWhenBothHaveIt()
+{
+    QGeoCoordinate a(0.0, 0.0, 0.0), b(0.0, 0.1, 1000.0);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const CpaResult plano = computeCpa(a, 10.0, 90.0, nan, b, 10.0, 270.0, nan);
+    QVERIFY(!plano.threeD);                      // sin velocidad vertical: horizontal
+    QVERIFY(plano.distanceMeters < 1.0);
+
+    const CpaResult c = computeCpa(a, 10.0, 90.0, 0.0, b, 10.0, 270.0, 0.0);
+    QVERIFY(c.valid && c.threeD);
+    QVERIFY(c.horizontalMeters < 1.0);
+    QVERIFY(qAbs(c.verticalMeters - 1000.0) < 0.01);
+    QVERIFY(qAbs(c.distanceMeters - 1000.0) < 1.0);
+    QVERIFY(qAbs(c.currentDistanceMeters - std::hypot(11119.5, 1000.0)) < 1.0);
+    QVERIFY(qAbs(c.timeSeconds - plano.timeSeconds) < 1.0);   // el mismo instante en planta
+
+    // Parados en planta, uno asciende y otro desciende 10 m/s: se cruzan a los 50 s.
+    const CpaResult v = computeCpa(QGeoCoordinate(0.0, 0.0, 0.0), 0.0, 0.0, 10.0,
+                                   QGeoCoordinate(0.0, 0.0, 1000.0), 0.0, 0.0, -10.0);
+    QVERIFY(v.threeD);
+    QVERIFY(qAbs(v.timeSeconds - 50.0) < 1e-6);
+    QVERIFY(v.distanceMeters < 1e-6);
+    QVERIFY(qAbs(v.positionA.altitude() - 500.0) < 1e-3);
+}
+
+// Si falta la altura de alguno (NaN: p. ej. un primario) el calculo es horizontal y exacto,
+// igual que sin altura; y el 3D con la misma altura de los dos da lo mismo que el 2D.
+void TstProximity::cpaFallsBackToHorizontalWithoutAltitude()
+{
+    const QGeoCoordinate a(10.0, 20.0, 3000.0);
+    const QGeoCoordinate bAlta = a.atDistanceAndAzimuth(1000.0, 90.0);
+    const QGeoCoordinate bSinAltura(bAlta.latitude(), bAlta.longitude());   // altitud NaN
+    const CpaResult h = computeCpa(a, 5.0, 0.0, 0.0, bSinAltura, 5.0, 270.0, 0.0);
+    const CpaResult ref = computeCpa(a, 5.0, 0.0, bSinAltura, 5.0, 270.0);
+    QVERIFY(h.valid && !h.threeD);
+    QVERIFY(std::isnan(h.verticalMeters));
+    QCOMPARE(h.distanceMeters, ref.distanceMeters);
+    QVERIFY(qAbs(h.distanceMeters - 707.1) < 0.5);
+
+    QGeoCoordinate b2 = bSinAltura;
+    b2.setAltitude(3000.0);
+    const CpaResult mismo = computeCpa(a, 5.0, 0.0, 0.0, b2, 5.0, 270.0, 0.0);
+    QVERIFY(mismo.threeD);
+    QVERIFY(qAbs(mismo.distanceMeters - ref.distanceMeters) < 1e-6);
+    QVERIFY(mismo.verticalMeters < 1e-9);
+}
+
+// En el monitor, el par se mide en 3D solo si LOS DOS son aereos: a 500 m en planta y 1000 m
+// de altura no hay alerta de 800 m en 3D; si uno de ellos no lo es (horizontal), si.
+void TstProximity::monitorThreeDOnlyWhenBothAreAerial()
+{
+    ProximityMonitor m;
+    QVERIFY(m.setCriteria(800.0, 600.0).isEmpty());
+    const QGeoCoordinate a(20.0, -80.0, 0.0);
+    QGeoCoordinate b = desde(a, 500.0);
+    b.setAltitude(1000.0);
+    const qint64 t0 = 1760000000000LL;
+
+    ProximityMonitor::Track ta{ a, 0.0, 0.0, t0 };
+    ta.threeD = true;
+    ProximityMonitor::Track tb{ b, 0.0, 0.0, t0 };
+    tb.threeD = true;
+    QVERIFY(m.updateTrack(1, ta).isEmpty());
+    QVERIFY(m.updateTrack(2, tb).isEmpty());          // 1118 m en el espacio: sin alerta
+    QVERIFY(m.alerts().isEmpty());
+
+    tb.threeD = false;                                  // uno no usa altura: horizontal, 500 m
+    const QVector<Transition> c = m.updateTrack(2, tb);
+    QCOMPARE(c.size(), 1);
+    QVERIFY(c[0].raised);
+    QVERIFY(!c[0].cpa.threeD);
 }
 
 QTEST_APPLESS_MAIN(TstProximity)

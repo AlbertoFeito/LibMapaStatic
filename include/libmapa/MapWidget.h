@@ -911,6 +911,57 @@ public:
      * el objetivo. false si no existe. (Nudos: knotsToMetersPerSecond.)
      */
     bool setTargetVelocity(qint64 id, double speedMetersPerSecond, double courseDeg);
+    /*!
+     * \brief Velocidad VERTICAL (m/s, positiva = ascendiendo) de un objetivo, dada por la app.
+     *
+     * Solo cuenta para el CPA en 3D (\ref TargetKindProfile::useAltitude). Sin darla, se
+     * toma 0 (vuelo nivelado): la libreria no estima la vertical por la traza porque el
+     * historial no guarda altura. NaN la olvida. Se olvida al borrar el objetivo. false si no existe.
+     */
+    bool setTargetVerticalSpeed(qint64 id, double metersPerSecond);
+
+    // --- Perfil por tipo de medio y antiguedad de la informacion -------------
+    /*!
+     * \brief Define lo que la app decide de un tipo de medio (\ref MapTarget::kind).
+     *
+     * Dos cosas, ambas configurables y apagadas por defecto: si es un medio AEREO (el CPA
+     * usa la altura; ver \ref TargetKindProfile::useAltitude) y a partir de cuantos segundos
+     * sin posicion nueva su informacion es VIEJA o esta PERDIDA. Se reevalua en el acto
+     * lo que depende de ello. Un reloj interno (1 s) vigila las edades mientras haya algun
+     * umbral definido; sin ninguno, coste cero. Ver \ref targetAgeState.
+     */
+    void setTargetKindProfile(const QString &kind, const TargetKindProfile &profile);
+    //! Quita el perfil de un tipo (vuelve a no tener altura ni umbrales).
+    void removeTargetKindProfile(const QString &kind);
+    //! Perfil de un tipo (todo apagado si no se definio).
+    TargetKindProfile targetKindProfile(const QString &kind) const;
+    /*!
+     * \brief Antiguedad de la informacion de un objetivo segun el perfil de su tipo.
+     *
+     * Edad = hora actual menos la hora de su ULTIMA posicion (la que dio la app en
+     * addTarget/updateTarget, o la actual si no dio ninguna). Sin umbrales para su tipo es
+     * siempre Fresh. Un objetivo que no existe devuelve Fresh.
+     */
+    TargetAgeState targetAgeState(qint64 id) const;
+    //! Segundos desde la ultima posicion del objetivo; NaN si no existe.
+    double targetAgeSeconds(qint64 id) const;
+    /*!
+     * \brief Atenua en el mapa los objetivos viejos y perdidos (opt-in; apagado por defecto).
+     *
+     * Con \a enabled los Old se dibujan con \a oldOpacity y los Lost con \a lostOpacity (0..1);
+     * la traza y el rotulo no cambian. \a enabled false lo devuelve todo a su aspecto original.
+     * Un objetivo seleccionado se ve siempre normal.
+     */
+    void setTargetAgeDimming(bool enabled, double oldOpacity = 0.6, double lostOpacity = 0.3);
+    /*!
+     * \brief Reloj con el que se mide la edad (ms desde epoch, UTC). Por defecto, el del sistema.
+     *
+     * La app lo cambia para reproducir una grabacion (la hora de los datos, no la del PC) o
+     * para probar. Vacio = el del sistema. No fuerza una reevaluacion: ver \ref refreshTargetAges.
+     */
+    void setTargetAgeClock(std::function<qint64()> nowMsecs);
+    //! Reevalua ahora la antiguedad de todos los objetivos (la hace sola cada segundo).
+    void refreshTargetAges();
     // --- Agrupacion de objetivos ------------------------------------------
     /*!
      * \brief Agrupa los objetivos cercanos en pantalla en un circulo con su
@@ -1381,6 +1432,9 @@ public:
     QWidget *customPlot() const;
 
 signals:
+    //! La informacion de un objetivo cambio de estado de antiguedad (Fresh/Old/Lost).
+    //! Salta al pasar un umbral y al volver a recibir una posicion nueva.
+    void targetAgeStateChanged(qint64 id, libmapa::TargetAgeState state);
     void baseLayerChanged(const QString &id);
     //! Se puso, quito, mostro u oculto el overlay vectorial, o cambio uno de sus grupos.
     void vectorOverlayChanged();

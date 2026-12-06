@@ -84,6 +84,12 @@ public:
      * para que lo que si pasa destaque sin perder el contexto.
      */
     void setFilteredOut(const QSet<qint64> &ids, bool dim);
+    /*!
+     * \brief Objetivos que se dibujan con una opacidad propia (antiguedad de la informacion).
+     *
+     * \a opacity: id -> 0..1. Un objetivo seleccionado se ve siempre normal. Vacio = nada atenuado.
+     */
+    void setAgeOpacity(const QHash<qint64, double> &opacity);
     //! Agrupacion de objetivos cercanos (ver TargetClustering).
     void setClustering(const TargetClustering &c);
     TargetClustering clustering() const { return m_clustering; }
@@ -171,6 +177,7 @@ private:
     QColor m_proximityColor = QColor(0xff, 0x3d, 0x00);
     LabelBoxStyle m_labelBox;                        //!< Caja de los rotulos CPA.
     QSet<qint64> m_filteredOut;                      //!< No pasan el filtro.
+    QHash<qint64, double> m_ageOpacity;              //!< Opacidad por antiguedad.
     TargetClustering m_clustering;
     //! Grupos del ultimo repintado, para el hit-test: centro, radio y miembros.
     struct ClusterHit {

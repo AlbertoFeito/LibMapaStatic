@@ -1,0 +1,70 @@
+Emitido: domingo 06-12-2026 (hora del sistema)
+
+RESUMEN: PERFIL POR TIPO DE MEDIO (PR #58, en borrador)
+=======================================================
+Pedido (Guldris y Randy): que la app pueda configurar, por tipo de medio,
+(1) si es aéreo y el CPA usa la tercera coordenada (altura), y (2) el tiempo de
+antigüedad de la información. La librería pone el mecanismo; la app, la política.
+
+## 1. Qué se hizo
+
+CPA en 3D para aéreos
+  - setTargetKindProfile(kind, TargetKindProfile{useAltitude, ...}) marca un tipo como aéreo.
+  - Altura: QGeoCoordinate::altitude() (NaN = sin dato, no 0).
+  - Velocidad vertical: setTargetVerticalSpeed(id, m/s). Sin darla se asume 0 (nivelado).
+  - Se mide en 3D SOLO si los dos objetivos del par son aéreos y tienen altura válida.
+    Si no, horizontal como siempre (un primario sin altura no falsea la distancia).
+  - CpaResult nuevo: threeD, horizontalMeters, verticalMeters.
+
+Antigüedad de la información
+  - Umbrales por tipo: staleAfterSeconds (viejo) y lostAfterSeconds (perdido).
+  - targetAgeState(id) -> Fresh / Old / Lost; targetAgeSeconds(id).
+  - Señal targetAgeStateChanged(id, estado): al pasar un umbral y al llegar posición nueva.
+  - Reloj interno de 1 s, solo mientras algún tipo tenga umbrales (sin ellos, coste cero).
+  - setTargetAgeClock(): reloj inyectable (reproducir grabaciones, pruebas).
+  - setTargetAgeDimming(enabled, oldOpacity, lostOpacity): atenuado opt-in, apagado por
+    defecto y reversible; el seleccionado se ve normal.
+
+Pruebas: 33 de 33 con Qt 6 (3 casos nuevos en tst_proximity, 2 en tst_mapwidget).
+Docs: bitácora §195, arquitectura.html + PDF, RAMAS.md, PENDIENTES.md.
+
+## 2. Anotado pero NO hecho
+  - Archivo de seguimiento configurable: salida procesada y/o cruda por fuente, un fichero
+    por día (necesita el concepto de "fuente").
+  - Intervalo de la densidad histórica (punto 18), configurable desde la app.
+
+## 3. Decisiones que siguen abiertas
+  1. Criterio 3D: hoy distancia en el espacio (esfera). ¿O cilindro (límite horizontal y
+     vertical por separado)?
+     RESPUESTA: ____________________________
+  2. Orden: ¿motor de seguimiento sin ventana (con archivo configurable) o primero lo
+     pequeño (fijar rótulo, carga en lote)?
+     RESPUESTA: ____________________________
+  3. ¿Se descarta el punto 13 (simbología por reglas) en el núcleo?
+     RESPUESTA: ____________________________
+  4. Nota final "¿con lo de Feito o con lo tuyo?": ¿a qué dos cosas se refiere?
+     RESPUESTA: ____________________________
+
+## 4. Comandos de git para actualizar tu proyecto en Qt
+(El PR #58 sigue en borrador: espera a que el CI esté en verde y fusiónalo tú.)
+
+Probar antes de fusionar (rama del PR):
+    cd D:\QtPro\LibMapaStatic
+    git fetch origin
+    git checkout ccr-e86ff116-2imngk
+    git pull origin ccr-e86ff116-2imngk
+
+Cuando esté fusionado en main:
+    git checkout main
+    git pull origin main
+
+Luego, en Qt Creator: Build > Ejecutar CMake y Recompilar todo.
+Tests (en la carpeta de build, con C:/Qt/6.11.2/mingw_64/bin y
+C:/Qt/Tools/mingw1310_64/bin en el PATH):
+    ctest        (deben dar 33 de 33)
+
+Prueba a ojo en tu app:
+    w.setTargetKindProfile("aeronave", perfil_con_useAltitude_true);
+    // dos objetivos "aeronave" con altura: w.targetCpa(a, b).threeD debe ser true
+    // umbrales: perfil.staleAfterSeconds = 60; perfil.lostAfterSeconds = 180;
+    w.setTargetAgeDimming(true);

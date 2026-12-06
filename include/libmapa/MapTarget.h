@@ -75,6 +75,44 @@ struct TargetLabelFormat
 };
 
 /*!
+ * \brief Estado de ANTIGUEDAD de un objetivo (la edad de su ultima posicion), segun el
+ *        perfil de su tipo de medio (\ref TargetKindProfile).
+ */
+enum class TargetAgeState {
+    Fresh = 0,   //!< Nuevo: la informacion es reciente.
+    Old,         //!< Viejo: pasa del umbral \a staleAfterSeconds de su tipo.
+    Lost         //!< Perdido: pasa del umbral \a lostAfterSeconds de su tipo.
+};
+
+/*!
+ * \brief Lo que la APP decide de cada TIPO DE MEDIO (\ref MapTarget::kind): "buque", "aeronave"...
+ *
+ * La libreria pone el mecanismo y la app la politica: ninguna clase tiene valores por
+ * defecto propios (un perfil sin definir equivale a este, con todo apagado), y la libreria no
+ * conoce el significado de ninguna. Se fija con \ref MapWidget::setTargetKindProfile.
+ */
+struct TargetKindProfile
+{
+    /*!
+     * \brief true = de este tipo es un MEDIO AEREO: el CPA usa la tercera coordenada (la altura).
+     *
+     * Con la altura (\c QGeoCoordinate::altitude, metros) y la velocidad vertical
+     * (\ref MapWidget::setTargetVerticalSpeed, 0 si no se da: vuelo nivelado) de los dos objetivos
+     * de un par, el CPA se calcula en tres dimensiones y la distancia de alerta es la del
+     * espacio. Basta que UNO del par no lo use (un buque, un primario sin altura) o no tenga
+     * altura valida (NaN) para que el par se mida en horizontal, como siempre: un 0 que no
+     * es dato no debe falsear la distancia.
+     */
+    bool useAltitude = false;
+
+    //! Segundos sin posicion nueva a partir de los cuales el objetivo es VIEJO. NaN = nunca.
+    double staleAfterSeconds = std::numeric_limits<double>::quiet_NaN();
+
+    //! Segundos sin posicion nueva a partir de los cuales el objetivo esta PERDIDO. NaN = nunca.
+    double lostAfterSeconds = std::numeric_limits<double>::quiet_NaN();
+};
+
+/*!
  * \brief Un objetivo movil: posicion, rumbo y una etiqueta de texto.
  *
  * A diferencia de MapFeature (entidades estaticas que se editan a mano), un
@@ -241,5 +279,7 @@ struct TargetClustering
 } // namespace libmapa
 
 Q_DECLARE_METATYPE(libmapa::MapTarget)
+Q_DECLARE_METATYPE(libmapa::TargetAgeState)
+Q_DECLARE_METATYPE(libmapa::TargetKindProfile)
 
 #endif // LIBMAPA_MAPTARGET_H_

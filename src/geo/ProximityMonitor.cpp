@@ -17,6 +17,9 @@ static ProximityMonitor::Track aHora(ProximityMonitor::Track t, qint64 msecs)
         t.position = d >= 0.0 ? t.position.atDistanceAndAzimuth(d, t.course)
                               : t.position.atDistanceAndAzimuth(-d, t.course + 180.0);
     }
+    // Con altura, tambien la estima en vertical (solo si el movil la usa en el CPA).
+    if (dt != 0.0 && t.threeD && std::isfinite(t.position.altitude()) && std::isfinite(t.verticalSpeed))
+        t.position.setAltitude(t.position.altitude() + t.verticalSpeed * dt);
     t.msecs = msecs;
     return t;
 }
@@ -26,6 +29,11 @@ CpaResult ProximityMonitor::evaluate(const Track &a, const Track &b)
 {
     const qint64 ref = std::max(a.msecs, b.msecs);
     const Track ta = aHora(a, ref), tb = aHora(b, ref);
+    // En 3D solo si LOS DOS usan la altura (un aereo contra un primario o un buque se mide
+    // en horizontal: el que no da altura no debe falsear la distancia con un 0 que no es dato).
+    if (ta.threeD && tb.threeD)
+        return computeCpa(ta.position, ta.speed, ta.course, ta.verticalSpeed, tb.position, tb.speed,
+                          tb.course, tb.verticalSpeed);
     return computeCpa(ta.position, ta.speed, ta.course, tb.position, tb.speed, tb.course);
 }
 

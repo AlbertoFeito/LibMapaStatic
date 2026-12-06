@@ -33,13 +33,18 @@ namespace libmapa {
 class ProximityMonitor
 {
 public:
-    //! Estado de un movil: posicion, velocidad (m/s), rumbo (grados) y hora
-    //! de la posicion (ms desde epoch, UTC).
+    //! Estado de un movil: posicion (con su altura, si la tiene), velocidad (m/s), rumbo
+    //! (grados) y hora de la posicion (ms desde epoch, UTC).
     struct Track {
         QGeoCoordinate position;
         double speed = 0.0;
         double course = 0.0;
         qint64 msecs = 0;
+        //! Velocidad vertical (m/s, positiva = ascendiendo); solo cuenta si \a threeD.
+        double verticalSpeed = 0.0;
+        //! Si este movil usa su altura en el CPA (un aereo, segun la app). El par se calcula
+        //! en 3D solo si LOS DOS lo piden y tienen altura valida; si no, en horizontal.
+        bool threeD = false;
     };
 
     //! Un par entro en alerta (\a raised) o salio de ella. a < b siempre.

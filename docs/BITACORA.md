@@ -7843,3 +7843,31 @@ en la base de la app. El caso a revisar antes de borrar nada.
 
 **Estado: corregido; las copias que ya hubiera guardadas hay que borrarlas a mano (ver arriba).**
 
+## 195. Perfil por tipo de medio: CPA en 3D para aéreos y antigüedad de la información
+
+**Qué pidió el equipo.** Randy: que la app pueda configurar si un tipo de vehículo es aéreo (entonces el CPA usa
+la tercera coordenada, la altura) y, junto con el punto 9, el tipo de medio y el tiempo de antigüedad de la
+información. Nada de eso lo decide la librería: pone el mecanismo y la app la política (`kind` sigue sin
+interpretarse; un tipo sin perfil se comporta como siempre).
+
+**Cómo.**
+- `TargetKindProfile { useAltitude, staleAfterSeconds, lostAfterSeconds }` y `TargetAgeState { Fresh, Old, Lost }`
+  en `MapTarget.h`. `MapWidget::setTargetKindProfile / removeTargetKindProfile / targetKindProfile`.
+- **CPA en 3D** (`computeCpa` con velocidad vertical, `CpaResult::{threeD, horizontalMeters, verticalMeters}`).
+  Se usa la altura de `QGeoCoordinate::altitude()` (NaN = sin dato, no 0: un primario no debe falsear la distancia)
+  y la velocidad vertical que da la app (`setTargetVerticalSpeed`; sin darla, 0 = nivelado, porque el historial no
+  guarda altura y no hay de dónde estimarla). **Solo si los dos del par son aéreos y tienen altura válida**; si no, el
+  par se mide en horizontal, exactamente como antes. El criterio de alerta compara la distancia **en el espacio**
+  (esfera), no un cilindro horizontal+vertical: queda como decisión abierta con el equipo.
+- **Antigüedad.** Edad = ahora − hora de la última posición. `targetAgeState(id)`, `targetAgeSeconds(id)`, señal
+  `targetAgeStateChanged`, `refreshTargetAges()` y un reloj interno de 1 s que solo existe mientras algún perfil tenga
+  umbrales (sin ellos, coste cero). El reloj es inyectable (`setTargetAgeClock`) para reproducir grabaciones y probar.
+  Una posición nueva reevalúa solo ese objetivo (O(1)). Atenuar por edad (`setTargetAgeDimming`) es opt-in, apagado
+  por defecto y reversible, y no toca el rótulo ni la traza; el seleccionado se ve normal.
+
+**Pruebas.** Núcleo: 3 casos nuevos en `tst_proximity` (cruce vertical a mano con t=50 s, retroceso a 2D con NaN,
+monitor solo en 3D si los dos son aéreos). Widget: 2 en `tst_mapwidget` (alerta que salta o no según el perfil;
+umbrales, señal, reloj inyectado, atenuado y vuelta a Fresh). 33 de 33.
+
+**Queda para después (diseño, no hecho).** Archivo de seguimiento configurable (salida procesada y/o cruda por fuente,
+un fichero por día; hace falta el concepto de "fuente") e intervalo de la densidad histórica.

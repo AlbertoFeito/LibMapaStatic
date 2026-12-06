@@ -226,9 +226,18 @@ void TargetLayer::draw(QCPPainter *painter)
             painter->save();
             painter->setOpacity(0.25);
         }
+        // Atenuado por antiguedad (opt-in): solo la opacidad; el seleccionado se ve normal.
+        const auto edad = (!tenue && !sel && !m_ageOpacity.isEmpty())
+                              ? m_ageOpacity.constFind(v.first->target.id)
+                              : m_ageOpacity.constEnd();
+        const bool porEdad = edad != m_ageOpacity.constEnd();
+        if (porEdad) {
+            painter->save();
+            painter->setOpacity(edad.value());
+        }
         drawTarget(painter, *v.first, v.second, conTrazas && !tenue, conEtiquetas && !tenue,
                    sel, m_labelCells);
-        if (tenue)
+        if (tenue || porEdad)
             painter->restore();
     }
 
@@ -297,6 +306,15 @@ void TargetLayer::setFilteredOut(const QSet<qint64> &ids, bool dim)
         return;
     m_filteredOut = ids;
     m_filterDim = dim;
+    programarRepintado();
+}
+
+// Guarda la opacidad por antiguedad de cada objetivo y repinta si cambio.
+void TargetLayer::setAgeOpacity(const QHash<qint64, double> &opacity)
+{
+    if (opacity == m_ageOpacity)
+        return;
+    m_ageOpacity = opacity;
     programarRepintado();
 }
 

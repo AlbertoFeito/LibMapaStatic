@@ -187,6 +187,112 @@ public:
     QSet<qint64> zonasSuspendidas;
     // Velocidad (m/s) y rumbo dados por la app; mandan sobre la estima por traza.
     QHash<qint64, QPair<double, double>> reportedVelocity;
+    // Velocidad vertical (m/s) dada por la app, solo para el CPA en 3D.
+    QHash<qint64, double> reportedVertical;
+    // Perfil por tipo de medio (altura en el CPA y umbrales de antiguedad).
+    QHash<QString, TargetKindProfile> kindProfiles;
+    // Estado de antiguedad de los objetivos que NO estan Fresh (los demas no se guardan).
+    QHash<qint64, TargetAgeState> ageStates;
+    QTimer *ageTimer = nullptr;
+    std::function<qint64()> ageClock;
+    bool ageDimming = false;
+    double ageOldOpacity = 0.6, ageLostOpacity = 0.3;
+
+    // Hora actual para las edades: la inyectada por la app o la del sistema.
+    qint64 ahoraMs() const
+    {
+        return ageClock ? ageClock() : QDateTime::currentMSecsSinceEpoch();
+    }
+
+    // Estado de antiguedad de una entrada segun el perfil de su tipo.
+    TargetAgeState estadoEdad(const TargetModel::Entry &e, qint64 ahora) const
+    {
+        const auto p = kindProfiles.constFind(e.target.kind);
+        if (p == kindProfiles.constEnd())
+            return TargetAgeState::Fresh;
+        const double edad = double(ahora - e.lastMsecs) / 1000.0;
+        if (std::isfinite(p->lostAfterSeconds) && edad >= p->lostAfterSeconds)
+            return TargetAgeState::Lost;
+        if (std::isfinite(p->staleAfterSeconds) && edad >= p->staleAfterSeconds)
+            return TargetAgeState::Old;
+        return TargetAgeState::Fresh;
+    }
+
+    // Tras cambiar un perfil: reevalua los pares (CPA en 3D) y las edades, y arranca el
+    // reloj de edades solo si algun perfil tiene umbrales (sin ellos, coste cero).
+    void aplicaPerfiles()
+    {
+        bool hayUmbrales = false;
+        for (const TargetKindProfile &p : kindProfiles)
+            hayUmbrales = hayUmbrales || std::isfinite(p.staleAfterSeconds)
+                          || std::isfinite(p.lostAfterSeconds);
+        if (hayUmbrales && !ageTimer) {
+            ageTimer = new QTimer(q);
+            ageTimer->setInterval(1000);
+            QObject::connect(ageTimer, &QTimer::timeout, q, &MapWidget::refreshTargetAges);
+        }
+        if (ageTimer) {
+            if (hayUmbrales)
+                ageTimer->start();
+            else
+                ageTimer->stop();
+        }
+        if (!view)
+            return;
+        for (const MapTarget &t : q->targets())
+            syncProximity(t.id);
+        q->refreshTargetAges();
+        // Sin perfiles ya no se vigila nada (syncEdad corta): lo que quedara viejo vuelve a Fresh.
+        if (kindProfiles.isEmpty() && !ageStates.isEmpty()) {
+            const QList<qint64> ids = ageStates.keys();
+            ageStates.clear();
+            empujaOpacidadEdad();
+            for (qint64 id : ids)
+                emit q->targetAgeStateChanged(id, TargetAgeState::Fresh);
+        }
+    }
+
+    // Reevalua la antiguedad de UN objetivo y, si cambio, avisa y actualiza el atenuado.
+    void syncEdadYAvisa(qint64 id)
+    {
+        if (!syncEdad(id, ahoraMs()))
+            return;
+        empujaOpacidadEdad();
+        emit q->targetAgeStateChanged(id, ageStates.value(id, TargetAgeState::Fresh));
+    }
+
+    // Pasa a la capa la opacidad por antiguedad (vacia si el atenuado esta apagado).
+    void empujaOpacidadEdad()
+    {
+        if (!view)
+            return;
+        QHash<qint64, double> op;
+        if (ageDimming) {
+            for (auto it = ageStates.cbegin(); it != ageStates.cend(); ++it)
+                op.insert(it.key(), it.value() == TargetAgeState::Lost ? ageLostOpacity
+                                                                       : ageOldOpacity);
+        }
+        view->targetLayer()->setAgeOpacity(op);
+    }
+
+    // Reevalua la antiguedad de UN objetivo (al recibir posicion nueva o cambiar el perfil):
+    // O(1), y sin perfiles definidos no hace nada. Devuelve true si cambio de estado.
+    bool syncEdad(qint64 id, qint64 ahora)
+    {
+        if (!view || kindProfiles.isEmpty())
+            return false;
+        const auto it = view->targetModel()->entries().constFind(id);
+        const TargetAgeState nuevo = it == view->targetModel()->entries().constEnd()
+                                         ? TargetAgeState::Fresh : estadoEdad(*it, ahora);
+        const TargetAgeState antes = ageStates.value(id, TargetAgeState::Fresh);
+        if (nuevo == antes)
+            return false;
+        if (nuevo == TargetAgeState::Fresh)
+            ageStates.remove(id);
+        else
+            ageStates.insert(id, nuevo);
+        return true;
+    }
     bool proximityLines = true;
     // Ventana de la estima de velocidad por la traza: lo bastante larga para
     // promediar el ruido de posicion, y corta para seguir un cambio de rumbo.
@@ -205,6 +311,10 @@ public:
             return t;
         t.position = it->target.position;
         t.msecs = it->lastMsecs;
+        // Medio aereo (segun el perfil de su tipo): el CPA usa su altura y su velocidad vertical.
+        const auto perfil = kindProfiles.constFind(it->target.kind);
+        t.threeD = perfil != kindProfiles.constEnd() && perfil->useAltitude;
+        t.verticalSpeed = reportedVertical.value(id, 0.0);
         const auto v = reportedVelocity.constFind(id);
         if (v != reportedVelocity.constEnd()) {
             t.speed = v->first;
@@ -1948,6 +2058,7 @@ qint64 MapWidget::addTarget(const MapTarget &target, const QDateTime &time)
         d->emitZoneTransitions(d->zones.updateTarget(id, target.position));
         d->syncProximity(id);
         d->syncFiltro(id);
+        d->syncEdadYAvisa(id);
     }
     return id;
 }
@@ -1975,6 +2086,7 @@ bool MapWidget::setTargetHistory(qint64 id, const QVector<TargetTrackPoint> &his
         return false;
     d->syncProximity(id);
     d->syncFiltro(id);
+    d->syncEdadYAvisa(id);
     return true;
 }
 
@@ -2006,6 +2118,7 @@ bool MapWidget::updateTarget(qint64 id, const QGeoCoordinate &position,
     d->emitZoneTransitions(d->zones.updateTarget(id, position));
     d->syncProximity(id);
     d->syncFiltro(id);
+    d->syncEdadYAvisa(id);
     return true;
 }
 
@@ -2238,6 +2351,9 @@ bool MapWidget::removeTarget(qint64 id)
     d->refreshAlerts();
     d->proximity.removeTrack(id);
     d->reportedVelocity.remove(id);
+    d->reportedVertical.remove(id);
+    if (d->ageStates.remove(id))
+        d->empujaOpacidadEdad();
     d->refreshProximityLines();
     if (d->fueraDeFiltro.remove(id) && d->view)
         d->view->targetLayer()->setFilteredOut(d->fueraDeFiltro, d->filtro.dim);
@@ -2261,6 +2377,9 @@ void MapWidget::clearTargets(bool keepOwnedFeatures)
     d->refreshAlerts();
     d->proximity.clear();
     d->reportedVelocity.clear();
+    d->reportedVertical.clear();
+    d->ageStates.clear();
+    d->empujaOpacidadEdad();
     d->refreshProximityLines();
     d->fueraDeFiltro.clear();
     if (!d->view)
@@ -2539,6 +2658,97 @@ bool MapWidget::setTargetVelocity(qint64 id, double speedMetersPerSecond, double
     d->syncProximity(id);
     d->syncFiltro(id);
     return true;
+}
+
+// Velocidad vertical dada por la app (NaN = olvidarla). Reevalua los pares del objetivo.
+bool MapWidget::setTargetVerticalSpeed(qint64 id, double metersPerSecond)
+{
+    if (!d->view || !d->view->targetModel()->contains(id))
+        return false;
+    if (!std::isfinite(metersPerSecond))
+        d->reportedVertical.remove(id);
+    else
+        d->reportedVertical.insert(id, metersPerSecond);
+    d->syncProximity(id);
+    return true;
+}
+
+// Fija el perfil de un tipo de medio: reevalua los pares (el CPA en 3D) y las edades de
+// los objetivos de ese tipo, y arranca o para el reloj de edades segun haya umbrales.
+void MapWidget::setTargetKindProfile(const QString &kind, const TargetKindProfile &profile)
+{
+    d->kindProfiles.insert(kind, profile);
+    d->aplicaPerfiles();
+}
+
+// Quita el perfil de un tipo.
+void MapWidget::removeTargetKindProfile(const QString &kind)
+{
+    if (d->kindProfiles.remove(kind) > 0)
+        d->aplicaPerfiles();
+}
+
+// Perfil de un tipo (todo apagado si no se definio).
+TargetKindProfile MapWidget::targetKindProfile(const QString &kind) const
+{
+    return d->kindProfiles.value(kind);
+}
+
+// Estado de antiguedad de un objetivo (Fresh si no existe o su tipo no tiene umbrales).
+TargetAgeState MapWidget::targetAgeState(qint64 id) const
+{
+    if (!d->view)
+        return TargetAgeState::Fresh;
+    const auto &entradas = d->view->targetModel()->entries();
+    const auto it = entradas.constFind(id);
+    return it == entradas.constEnd() ? TargetAgeState::Fresh : d->estadoEdad(*it, d->ahoraMs());
+}
+
+// Segundos desde la ultima posicion del objetivo (NaN si no existe).
+double MapWidget::targetAgeSeconds(qint64 id) const
+{
+    if (!d->view)
+        return std::numeric_limits<double>::quiet_NaN();
+    const auto &entradas = d->view->targetModel()->entries();
+    const auto it = entradas.constFind(id);
+    if (it == entradas.constEnd())
+        return std::numeric_limits<double>::quiet_NaN();
+    return double(d->ahoraMs() - it->lastMsecs) / 1000.0;
+}
+
+// Atenuado de viejos y perdidos (opt-in).
+void MapWidget::setTargetAgeDimming(bool enabled, double oldOpacity, double lostOpacity)
+{
+    d->ageDimming = enabled;
+    d->ageOldOpacity = qBound(0.0, oldOpacity, 1.0);
+    d->ageLostOpacity = qBound(0.0, lostOpacity, 1.0);
+    d->empujaOpacidadEdad();
+}
+
+// Reloj de las edades (vacio = el del sistema). Reevalua con el nuevo.
+void MapWidget::setTargetAgeClock(std::function<qint64()> nowMsecs)
+{
+    d->ageClock = std::move(nowMsecs);
+    refreshTargetAges();
+}
+
+// Reevalua la antiguedad de todos los objetivos y emite los cambios de estado.
+void MapWidget::refreshTargetAges()
+{
+    if (!d->view)
+        return;
+    const qint64 ahora = d->ahoraMs();
+    QVector<qint64> cambiados;
+    for (auto it = d->view->targetModel()->entries().cbegin();
+         it != d->view->targetModel()->entries().cend(); ++it) {
+        if (d->syncEdad(it.key(), ahora))
+            cambiados.append(it.key());
+    }
+    if (cambiados.isEmpty())
+        return;
+    d->empujaOpacidadEdad();
+    for (qint64 id : cambiados)
+        emit targetAgeStateChanged(id, d->ageStates.value(id, TargetAgeState::Fresh));
 }
 
 // ---------------------------------------------- agrupacion de objetivos --
