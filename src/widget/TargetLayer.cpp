@@ -235,8 +235,10 @@ void TargetLayer::draw(QCPPainter *painter)
             painter->save();
             painter->setOpacity(edad.value());
         }
-        drawTarget(painter, *v.first, v.second, conTrazas && !tenue, conEtiquetas && !tenue,
-                   sel, m_labelCells);
+        const bool sinRotuloPorClase = !m_labelKindsHidden.isEmpty()
+                                       && m_labelKindsHidden.contains(v.first->target.kind);
+        drawTarget(painter, *v.first, v.second, conTrazas && !tenue,
+                   conEtiquetas && !tenue && !sinRotuloPorClase, sel, m_labelCells);
         if (tenue || porEdad)
             painter->restore();
     }
@@ -306,6 +308,15 @@ void TargetLayer::setFilteredOut(const QSet<qint64> &ids, bool dim)
         return;
     m_filteredOut = ids;
     m_filterDim = dim;
+    programarRepintado();
+}
+
+// Guarda las clases sin rotulo y repinta si cambio.
+void TargetLayer::setLabelKindsHidden(const QSet<QString> &kinds)
+{
+    if (kinds == m_labelKindsHidden)
+        return;
+    m_labelKindsHidden = kinds;
     programarRepintado();
 }
 
@@ -546,8 +557,10 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
     // El formulario agarrado tampoco desaparece a mitad del arrastre.
     const QVector<TargetLabelLine> lineas = labelLinesOf(t);
     const bool agarrado = t.id == m_labelSelected;
-    if ((drawLabel || selected || agarrado) && t.labelVisible && !lineas.isEmpty()) {
-        if (!selected && !agarrado) {
+    // El rotulo fijado (labelPinned) tambien salta ambos: es el operador quien lo quiere siempre.
+    const bool fijado = t.labelPinned;
+    if ((drawLabel || selected || agarrado || fijado) && t.labelVisible && !lineas.isEmpty()) {
+        if (!selected && !agarrado && !fijado) {
             // Declutter: una sola etiqueta por celda de pantalla (~40 px). Si ya
             // hay una etiqueta en la celda de este objetivo, se omite la suya
             // para que a densidad alta no se solapen en una mancha ilegible.
