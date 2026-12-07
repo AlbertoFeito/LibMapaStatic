@@ -237,6 +237,8 @@ private slots:
     void proximityAlertsWarnOfCloseApproach();
     //! Perfil por tipo de medio: el CPA usa la altura solo si los dos son aereos.
     void kindProfileUsesAltitudeInCpa();
+    //! Rotulo fijado (salta declutter y presupuesto) y ocultar rotulos por clase.
+    void pinnedLabelsSkipDeclutterAndKindHiding();
     //! Antiguedad por tipo: umbrales, señal, reloj inyectable y atenuado opt-in.
     void kindProfileAgeStatesAndDimming();
     //! Anillos de distancia que siguen a un objetivo y marcaciones entre
@@ -2882,6 +2884,63 @@ void TstMapWidget::proximityAlertsWarnOfCloseApproach()
     w.removeTarget(ida);
     QCOMPARE(terminan.size(), 2);
     QVERIFY(!w.targetCpa(ida, idb).valid);
+}
+
+// Rejilla densa con presupuesto pequeno (ninguna etiqueta): el objetivo con el rotulo fijado si
+// se dibuja; ocultar la clase quita las demas pero no el fijado; soltarlo lo apaga.
+void TstMapWidget::pinnedLabelsSkipDeclutterAndKindHiding()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(800, 600);
+    w.setZoom(10);
+    w.setCenter(QGeoCoordinate(22.0, -79.5));
+    auto *vista = qobject_cast<MapView *>(w.customPlot());
+    QVERIFY(vista != nullptr);
+    TargetLayer *capa = vista->targetLayer();
+
+    qint64 primero = -1;
+    for (int i = 0; i < 20; ++i)
+        for (int j = 0; j < 20; ++j) {
+            MapTarget t;
+            t.position = QGeoCoordinate(21.9 + i * 0.002, -79.6 + j * 0.002);
+            t.label = QStringLiteral("T%1-%2").arg(i).arg(j);
+            t.kind = (i % 2) ? "buque" : "aeronave";
+            const qint64 id = w.addTarget(t);
+            if (primero < 0)
+                primero = id;
+        }
+    QCPLayer *buffer = capa->layer();
+    QVERIFY(buffer != nullptr);
+
+    w.setTargetDetailBudget(10, 10);              // 400 visibles: sin etiquetas
+    buffer->replot();
+    QCOMPARE(capa->lastLabelsDrawn(), 0);
+
+    QVERIFY(!w.isTargetLabelPinned(primero));
+    QVERIFY(w.setTargetLabelPinned(primero, true));
+    QVERIFY(w.isTargetLabelPinned(primero));
+    QVERIFY(!w.setTargetLabelPinned(999999, true));
+    buffer->replot();
+    QCOMPARE(capa->lastLabelsDrawn(), 1);         // solo el fijado
+
+    // Con presupuesto holgado el declutter deja menos que objetivos, pero el fijado sigue.
+    w.setTargetDetailBudget(1000000, 1000000);
+    buffer->replot();
+    const int conTodas = capa->lastLabelsDrawn();
+    QVERIFY(conTodas > 1);
+    // Ocultar los rotulos de "aeronave" y "buque" deja solo el fijado.
+    w.setTargetLabelKindsHidden({ "aeronave", "buque" });
+    QCOMPARE(w.targetLabelKindsHidden(), QStringList({ "aeronave", "buque" }));
+    buffer->replot();
+    QCOMPARE(capa->lastLabelsDrawn(), 1);
+    // Soltarlo y vaciar la lista lo devuelve todo a como estaba.
+    QVERIFY(w.setTargetLabelPinned(primero, false));
+    buffer->replot();
+    QCOMPARE(capa->lastLabelsDrawn(), 0);
+    w.setTargetLabelKindsHidden({});
+    buffer->replot();
+    QVERIFY(capa->lastLabelsDrawn() > 1);
 }
 
 // Dos "aeronaves" a 500 m en planta y 1000 m de altura: con perfil aereo la alerta de 800 m no

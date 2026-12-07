@@ -149,6 +149,17 @@ struct MapTarget
     bool trailVisible = true;
 
     /*!
+     * \brief true = el rotulo de este objetivo se dibuja SIEMPRE (esta "fijado").
+     *
+     * Salta el declutter (una etiqueta por celda de ~40 px) y el presupuesto de rotulos
+     * (\ref MapWidget::setTargetDetailBudget), como ya hacen el objetivo seleccionado y el formulario
+     * agarrado; tambien el atenuado del filtro y el ocultar rotulos por tipo
+     * (\ref MapWidget::setTargetLabelKindsHidden). NO manda sobre \a labelVisible = false ni sobre
+     * \a visible = false. Por defecto false. Se cambia con \ref MapWidget::setTargetLabelPinned.
+     */
+    bool labelPinned = false;
+
+    /*!
      * \brief false = el objetivo NO se ve ni se puede pinchar, pero sigue existiendo.
      *
      * Silencia visualmente un contacto sin perderlo (ocultar no es borrar): no se

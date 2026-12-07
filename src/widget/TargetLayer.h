@@ -90,6 +90,9 @@ public:
      * \a opacity: id -> 0..1. Un objetivo seleccionado se ve siempre normal. Vacio = nada atenuado.
      */
     void setAgeOpacity(const QHash<qint64, double> &opacity);
+    //! Clases de objetivo cuyo ROTULO no se dibuja (el simbolo y la traza si). Un objetivo
+    //! con el rotulo fijado, el seleccionado y el formulario agarrado la saltan.
+    void setLabelKindsHidden(const QSet<QString> &kinds);
     //! Agrupacion de objetivos cercanos (ver TargetClustering).
     void setClustering(const TargetClustering &c);
     TargetClustering clustering() const { return m_clustering; }
@@ -177,6 +180,7 @@ private:
     QColor m_proximityColor = QColor(0xff, 0x3d, 0x00);
     LabelBoxStyle m_labelBox;                        //!< Caja de los rotulos CPA.
     QSet<qint64> m_filteredOut;                      //!< No pasan el filtro.
+    QSet<QString> m_labelKindsHidden;                //!< Clases sin rotulo.
     QHash<qint64, double> m_ageOpacity;              //!< Opacidad por antiguedad.
     TargetClustering m_clustering;
     //! Grupos del ultimo repintado, para el hit-test: centro, radio y miembros.
