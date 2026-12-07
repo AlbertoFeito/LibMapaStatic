@@ -45,3 +45,4 @@ al final; al fusionarse, no se borra.
 | `claude/decisiones-06-12` | pendiente | Registro de las decisiones del 06-12-2026 (esfera para el CPA 3D, punto 13 descartado, qué es una «fuente») |
 | `claude/fijar-rotulo` | pendiente | Rótulo fijado por objetivo (salta declutter y presupuesto) y ocultar rótulos por clase (`setTargetLabelPinned`, `setTargetLabelKindsHidden`) |
 | `claude/carga-en-lote` | pendiente | Carga en lote de objetivos con historial: `addTargets` y `setTargets` (una sola sincronización y una sola evaluación al final) |
+| `claude/diseno-archivo` | pendiente | Diseño (solo documento) del archivo de seguimiento configurable: procesado, crudo por fuente y eventos, un fichero por día |
