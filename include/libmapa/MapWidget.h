@@ -919,6 +919,24 @@ public:
      * historial no guarda altura. NaN la olvida. Se olvida al borrar el objetivo. false si no existe.
      */
     bool setTargetVerticalSpeed(qint64 id, double metersPerSecond);
+    /*!
+     * \brief Fija (o suelta) el rotulo de un objetivo: se dibuja SIEMPRE.
+     *
+     * Salta el declutter y el presupuesto de rotulos (como el objetivo seleccionado), el
+     * atenuado del filtro y \ref setTargetLabelKindsHidden. No manda sobre
+     * MapTarget::labelVisible = false ni sobre ocultar el objetivo. false si no existe.
+     */
+    bool setTargetLabelPinned(qint64 id, bool pinned);
+    //! ¿Tiene el rotulo fijado? (false si no existe).
+    bool isTargetLabelPinned(qint64 id) const;
+    /*!
+     * \brief Oculta el ROTULO (no el simbolo ni la traza) de los objetivos de estas clases.
+     *
+     * Para despejar un tipo de medio sin esconderlo. Los objetivos con el rotulo fijado, el
+     * seleccionado y el formulario agarrado conservan el suyo. Lista vacia = todos como antes.
+     */
+    void setTargetLabelKindsHidden(const QStringList &kinds);
+    QStringList targetLabelKindsHidden() const;
 
     // --- Perfil por tipo de medio y antiguedad de la informacion -------------
     /*!
