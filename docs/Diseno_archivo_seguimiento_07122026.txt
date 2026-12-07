@@ -1,0 +1,180 @@
+Emitido: lunes 07-12-2026 14:20 (hora del sistema)
+
+DISEÑO: ARCHIVO DE SEGUIMIENTO CONFIGURABLE
+===========================================
+Estado: PROPUESTA para validar. No hay código. Parte de lo acordado el 05-12-2026
+(puntos 6 y 25 de las 25 propuestas; punto 18 como consumidor) y de las respuestas del 06-12:
+  - La app decide qué se guarda: la salida PROCESADA y/o lo CRUDO de cada fuente independiente.
+  - "Fuente" = cada entrada de datos que se configura en la app; la librería no la conoce.
+  - Un fichero por día (control diario).
+  - Sirve para reproducir, analizar, simular y probar el sistema entero.
+
+
+## 1. Qué se guarda (tres flujos, cada uno se activa por separado)
+
+A. PROCESADO ("tal como sale"): lo que la app entrega a la librería con addTarget / updateTarget,
+   con su hora. Vale igual con una fuente o con diez.
+B. CRUDO ("tal como llega"): los bytes de cada fuente, antes de procesar. La app los entrega con
+   el identificador de su fuente; la librería NO los interpreta. Se elige qué fuentes se guardan.
+   Es lo que permite simular y probar todo el sistema con datos reales.
+C. EVENTOS: alertas de zona y de proximidad, cambios de estado de antigüedad (nuevo/viejo/perdido),
+   acciones del operador, cambios de configuración. Cada uno con qué, quién (texto opaco que da la
+   app), cuándo y sus datos. Es lo que pide el punto 10 (todo queda registrado) y lo que hace
+   útil el archivo para una IA o un sistema experto.
+
+
+## 2. Dónde vive en la librería
+
+Clase nueva en libmapa_core (sin QCustomPlot, sin Gui, sin mapa): funciona aunque no haya ventana.
+Qt Core + QtSql, reutilizando SqliteConnectionPool (una conexión por hilo, WAL, busy_timeout).
+libtelemetria no se toca (sigue siendo solo Qt Core); la app puede pasar al archivo los bytes
+crudos que ella misma entrega a libtelemetria.
+
+Esbozo del API (nombres provisionales):
+
+    struct ArchiveConfig {
+        QString directory;                 // carpeta de los ficheros diarios
+        bool    saveProcessed = true;
+        bool    saveRaw       = false;
+        QSet<QString> rawSources;          // vacío con saveRaw = todas las fuentes
+        bool    saveEvents    = true;
+        int     minIntervalMs = 0;         // 0 = guardar todo (no decimar)
+        int     flushIntervalMs = 1000;    // cada cuánto se vuelca a disco
+        int     retentionDays = 0;         // 0 = no borrar nunca
+        // Cambio de día: medianoche UTC (propuesta; ver decisión 2).
+    };
+
+    class TrackArchive {                   // escritor
+        bool open(const ArchiveConfig &);  void close();
+        void recordPosition(const TrackSample &);   // procesado
+        void recordRaw(const QString &source, qint64 msecs, const QByteArray &bytes);
+        void recordEvent(qint64 msecs, const QString &type, qint64 targetId,
+                         const QString &actor, const QVariantMap &data);
+        Stats stats() const;               // en cola, escritos, descartados, último error
+    };
+
+    struct TrackSample { qint64 targetId; qint64 msecs; double lat, lon, alt /*NaN=sin dato*/,
+                         headingDeg, speedMps, verticalSpeedMps; QString kind, source; };
+
+    class TrackArchiveReader { ... }       // lector, ver sección 5
+
+La app puede llamar al archivo directamente (funciona sin ventana) y, opcionalmente,
+MapWidget::setTrackArchive(archive) hace que addTarget/updateTarget graben solos el flujo
+procesado: un único sitio, imposible olvidarlo.
+
+
+## 3. Formato en disco
+
+Un fichero SQLite por día: <carpeta>/AAAA-MM-DD.libmapa-track.db (día UTC). Tablas:
+
+    meta     (clave, valor)    versión de esquema, día, configuración con la que se grabó, app
+    targets  (id, kind, label, primera_vez, ultima_vez, atributos JSON)
+    points   (target, t, lat, lon, alt, rumbo, vel, vel_vert, fuente)  índice (target, t)
+    raw      (fuente, t, bytes BLOB)                                   índice (fuente, t)
+    events   (t, tipo, target, actor, datos JSON)                      índice (t)
+
+La altura se guarda como NULL cuando no hay dato (no 0), coherente con el CPA en 3D.
+Los puntos NO se podan: ni distancia mínima ni aclarado (un objetivo parado deja constancia
+de cuánto estuvo quieto). El historial en RAM del widget sigue podándose; ya no afecta a lo guardado.
+
+
+## 4. Rendimiento y fiabilidad (cómo no afectar al tiempo real)
+
+  - recordX solo mete en una cola acotada (coste constante). Un hilo propio de la librería
+    escribe por lotes dentro de una transacción cada flushIntervalMs. Nada de E/S en el hilo
+    de la interfaz ni en el camino caliente de updateTarget.
+  - WAL: la lectura (reproducción, análisis) puede ir a la vez que la escritura.
+  - Cola llena (disco lento): se cuentan los descartes en stats() y se emite una señal/callback
+    de aviso; nunca se bloquea al llamador. El crudo se descarta antes que el procesado.
+  - Cierre brusco: lo ya volcado sobrevive (WAL); se pierde como mucho el último intervalo.
+  - Cambio de día: se cierra el fichero y se abre el siguiente sin perder ni duplicar muestras
+    (el día lo manda la hora del dato, no la del PC, para que reproducir una grabación vieja
+    no escriba en el fichero de hoy; reloj inyectable para pruebas).
+  - Retención: con retentionDays > 0 se borran ficheros enteros más viejos al abrir y al cambiar
+    de día; nunca se borra a mitad de fichero.
+
+Orden de magnitud del volumen (ESTIMACIÓN a partir del tamaño de fila, SIN MEDIR):
+  1000 objetivos a 1 Hz durante 24 h = 86 millones de filas; con ~60-80 bytes por fila más el
+  índice, del orden de 5-7 GB por día. A 0,2 Hz (un radar típico, 5 s) son unos 17 millones de
+  filas y 1-1,5 GB por día. Por eso existen minIntervalMs y la retención, y por eso hace falta
+  que el equipo diga el volumen real (decisión 3). El crudo suma lo que pese cada mensaje.
+
+
+## 5. Leer, reproducir y analizar
+
+TrackArchiveReader abre los ficheros en solo lectura (conexión propia por hilo):
+  - días disponibles; objetivos de un día; puntos de un objetivo en un intervalo (por tramos,
+    sin cargar todo en memoria); crudo de una fuente en un intervalo; eventos en un intervalo.
+  - Origen para TrackPlayer / sampleTrack: reproducción de un objetivo, o de todos a la vez
+    por orden de hora, a velocidad variable.
+  - Reinyección del crudo en una app de pruebas: se leen los bytes de una fuente con su hora
+    original y la app los entrega a su decodificador: eso es "simular el sistema entero".
+  - Densidad y rutas habituales (punto 18): consulta por intervalo (presets 1 h, 24 h, 7 días o
+    rango libre, que elige el operador) y rejilla geográfica; abarca varios ficheros diarios.
+    Va en una fase posterior.
+
+
+## 6. Pruebas previstas (regla del proyecto: dato independiente, no solo ida y vuelta)
+
+  - Muestras de valor conocido escritas por el archivo y leídas con una consulta SQL
+    independiente (QSqlQuery directo), no con el lector propio.
+  - Crudo: una frase NMEA con su suma de comprobación y un mensaje AIS de la documentación de
+    gpsd, guardados y recuperados byte a byte, y decodificados luego con libtelemetria.
+  - Cambio de día con reloj inyectable (23:59:59 -> 00:00:00): cada muestra en su fichero.
+  - Cierre brusco: matar el escritor a mitad de lote y comprobar que el fichero abre y lo
+    anterior está.
+  - Cola llena: descarte contado, sin bloquear, procesado antes que crudo.
+  - Altura NULL frente a 0; minIntervalMs; retención.
+  - Medición real del coste en el camino caliente (updateTarget con y sin archivo) y del
+    volumen a 1000 objetivos, para sustituir las estimaciones de arriba por datos.
+
+
+## 7. Fases propuestas (cada una un PR)
+
+  1. Escritor + configuración + formato + pruebas (procesado, crudo, eventos; sin widget).
+  2. Lector y reproducción (origen de TrackPlayer, reinyección del crudo).
+  3. Enganche opcional con MapWidget (setTrackArchive) y registro automático de eventos
+     (zona, proximidad, antigüedad).
+  4. Densidad histórica con intervalo configurable (punto 18).
+  Cumple las reglas de CLAUDE.md: nuevos .cpp en CMake y en core.pro, comentarios por función,
+  bitácora, arquitectura + PDF y tests.
+
+
+## 8. Decisiones que necesito
+
+  1. Campos por punto: ¿bastan posición, altura, rumbo, velocidad, velocidad vertical, tipo y
+     fuente? ¿Algún atributo más (estado, calidad, identificador de pista de la fuente)?
+     RESPUESTA: ______________________________________________________________
+
+  2. Cambio de día: ¿medianoche UTC (propuesta, igual en todos los equipos) o hora local de
+     la instalación?
+     RESPUESTA: ______________________________________________________________
+
+  3. Volumen y retención (pregunta 3.1 del 12-11, sin responder): ¿cuántos objetivos a la vez,
+     a qué frecuencia y cuántos días hay que conservar? Con eso se decide si hace falta
+     minIntervalMs por defecto.
+     RESPUESTA: ______________________________________________________________
+
+  4. Crudo: ¿la app entrega los bytes tal cual (un registro por mensaje o por lectura de red) y
+     con qué hora (la de recepción o la del mensaje)? ¿Hace falta guardar la fuente de cada
+     punto procesado, o solo el identificador de la primaria?
+     RESPUESTA: ______________________________________________________________
+
+  5. Hilo de escritura: ¿lo pone la librería (propuesta) o la app tiene un hilo de datos propio
+     desde el que prefiere escribir directamente?
+     RESPUESTA: ______________________________________________________________
+
+  6. Eventos: ¿qué más debe registrarse además de zona, proximidad, antigüedad y acciones del
+     operador? ¿Quién es el "actor": un texto libre que pone la app?
+     RESPUESTA: ______________________________________________________________
+
+  7. Enganche: ¿prefieres que la app grabe llamando al archivo (control total) o que MapWidget
+     grabe solo el procesado cuando se le asigna un archivo (más simple, no se olvida)? Se
+     pueden ofrecer los dos.
+     RESPUESTA: ______________________________________________________________
+
+  8. Compresión del crudo: ¿vale guardarlo sin comprimir (más rápido, más disco) o hace falta
+     comprimirlo por bloques (miniz, que ya está en el proyecto)?
+     RESPUESTA: ______________________________________________________________
+
+Con 1 a 8 respondidos, empiezo por la fase 1.
