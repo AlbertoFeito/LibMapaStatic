@@ -7899,3 +7899,23 @@ y el presupuesto (150 por defecto) el objetivo seleccionado y el formulario agar
 
 **Prueba.** `pinnedLabelsSkipDeclutterAndKindHiding` (rejilla de 400 objetivos: con presupuesto 10 solo se ve el fijado;
 con presupuesto holgado y las dos clases ocultas, solo el fijado; al soltarlo y vaciar la lista, todo vuelve).
+
+## 198. Carga en lote de objetivos: `addTargets` y `setTargets`
+
+**Qué faltaba** (punto 3 de las 25 propuestas): cargar N objetivos con `addTarget` uno a uno evalúa zonas,
+proximidad y filtro a cada alta (y otra vez al poner el historial) y hace que `MapView::sincronizaDuenos` recorra todas
+las entidades con dueño a cada cambio del modelo: coste N × (entidades) y, con proximidad activa, ~N²/2 pares.
+
+**Qué se hizo.**
+- `TargetModel::beginBatch/endBatch`: dentro de un lote `changed` no se emite; al cerrar se emite una vez.
+- `MapWidget::addTargets(QVector<TargetWithHistory>)`: altas e historiales dentro de un lote y, al final, UNA
+  evaluación de zonas, proximidad, filtro y edad por objetivo, ya con su historial puesto. Devuelve los ids en orden
+  (-1 donde la posición no era válida). Las alarmas saltan con normalidad (se puede envolver en `beginTargetLoad`).
+- `MapWidget::setTargets(lista, keepOwnedFeatures = true)`: `beginTargetLoad` + `clearTargets` + `addTargets` +
+  `endTargetLoad`; el cambio de pantalla en una llamada, en silencio.
+- No se restaura tráfico al abrir la app (decisión previa): esto es para cambio de pantalla o historial.
+
+**Medida** (test, 300 objetivos con 5 puntos de historial, proximidad activa, sin entidades con dueño, Qt 6 en el
+contenedor): uno a uno 177 ms, en lote 120 ms. Con entidades con dueño el ahorro debe ser mayor (no medido).
+**Prueba:** `batchLoadMatchesOneByOneAndIsSilent` (mismo estado y mismas alarmas que uno a uno; `setTargets`
+reemplaza y no emite nada).
