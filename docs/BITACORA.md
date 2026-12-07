@@ -7872,6 +7872,17 @@ umbrales, señal, reloj inyectado, atenuado y vuelta a Fresh). 33 de 33.
 **Queda para después (diseño, no hecho).** Archivo de seguimiento configurable (salida procesada y/o cruda por fuente,
 un fichero por día; hace falta el concepto de "fuente") e intervalo de la densidad histórica.
 
+## 196. Decisiones del 06-12-2026 sobre el perfil por tipo de medio y las 25 propuestas
+
+- **CPA en 3D:** se confirma la **esfera** (distancia en el espacio), que es lo ya implementado en §195; no hay
+  cilindro horizontal+vertical.
+- **Punto 13 (simbología por reglas):** se descarta en el núcleo.
+- **«Fuente»:** cada entrada de datos que configura la app; la librería no la entiende. El archivo de seguimiento
+  configurable (salida procesada y/o cruda por fuente) recibirá un identificador de fuente opaco.
+- **Orden de trabajo:** el equipo dice «cualquiera»; se parte de lo pequeño (fijar rótulo, carga en lote con una sola
+  evaluación de zonas y proximidad) y después el archivo.
+- La nota final «con lo de Feito o con lo tuyo» se olvida.
+
 ## 198. Carga en lote de objetivos: `addTargets` y `setTargets`
 
 **Qué faltaba** (punto 3 de las 25 propuestas): cargar N objetivos con `addTarget` uno a uno evalúa zonas,
