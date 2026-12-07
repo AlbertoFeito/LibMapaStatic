@@ -77,6 +77,8 @@ está pedida todavía; se retoman si la prueba en la app real las pide.
 - **Archivo de seguimiento configurable (decisión del 05-12-2026)**: que la app elija si se guarda la salida
   procesada (lo que entrega a la librería) y/o lo crudo de cada fuente independiente (para simular y probar el
   sistema entero), un fichero por día. Necesita el concepto de «fuente» y un diseño aparte; sin hacer.
+  «Fuente» (aclarado el 06-12-2026) = cada entrada de datos que se configura en la APP que va encima; la
+  librería no la conoce, así que el archivo recibirá de la app un identificador de fuente opaco por registro.
 - **Intervalo de la densidad histórica (punto 18)**: configurable desde la app (presets 1 h / 24 h / 7 días);
   depende del archivo de arriba.
 - **Archivo de seguimiento en el núcleo**: todos los puntos de todos los objetivos a SQLite, con
@@ -94,3 +96,8 @@ está pedida todavía; se retoman si la prueba en la app real las pide.
 - **Marcar las entidades en edición**: una entidad con `highlightWhenSelected = false` tampoco muestra
   tiradores de vértice; separar el resaltado de los tiradores si alguna vez hace falta editarla a mano.
 
+
+## Descartado (decisión del 06-12-2026)
+
+- **Motor de simbología por reglas (punto 13 de las 25 propuestas)** en el núcleo: descartado. El color
+  lleva información y debe ser rígido y controlado por programa; ya existe `setTargetSymbolProvider`.
