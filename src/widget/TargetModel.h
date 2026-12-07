@@ -199,11 +199,19 @@ public:
     int trailMaxPoints() const { return m_trailMax; }
     void setTrailMaxPoints(int maxPoints);
 
+    //! Abre/cierra un LOTE de cambios: dentro, `changed` no se emite; al cerrar el ultimo se
+    //! emite una sola vez (si hubo algun cambio). Para cargar muchos objetivos de golpe.
+    void beginBatch();
+    void endBatch();
+
 signals:
     //! Algo cambio y hay que repintar la capa de objetivos.
     void changed();
 
 private:
+    void emitChanged();
+    int m_lote = 0;
+    bool m_cambioEnLote = false;
     void podarTraza(Entry &e);
     //! Longitud de traza de una entrada: la propia o la global.
     int trailLengthOf(const Entry &e) const

@@ -2092,6 +2092,52 @@ bool MapWidget::setTargetHistory(qint64 id, const QVector<TargetTrackPoint> &his
     return true;
 }
 
+// Carga en lote: altas e historiales sin evaluar nada por el camino, un solo aviso de cambio
+// al modelo y, al final, UNA evaluacion de zonas, proximidad, filtro y edad por objetivo.
+QVector<qint64> MapWidget::addTargets(const QVector<TargetWithHistory> &targets)
+{
+    QVector<qint64> ids;
+    ids.reserve(targets.size());
+    if (!d->view) {
+        ids.fill(-1, targets.size());
+        return ids;
+    }
+    TargetModel *m = d->view->targetModel();
+    m->beginBatch();
+    for (const TargetWithHistory &t : targets) {
+        QDateTime hora;
+        for (auto it = t.history.crbegin(); it != t.history.crend() && !hora.isValid(); ++it)
+            if (it->isValid() && it->time.isValid())
+                hora = it->time;
+        const qint64 id = m->upsert(t.target, hora);
+        if (id >= 0 && !t.history.isEmpty())
+            m->setHistory(id, t.history);
+        ids.append(id);
+    }
+    m->endBatch();
+    for (int i = 0; i < ids.size(); ++i) {
+        const qint64 id = ids.at(i);
+        if (id < 0)
+            continue;
+        d->emitZoneTransitions(d->zones.updateTarget(id, m->target(id)->position));
+        d->syncProximity(id);
+        d->syncFiltro(id);
+        d->syncEdadYAvisa(id);
+    }
+    return ids;
+}
+
+// Reemplazo en bloque: limpiar y cargar en silencio (el cambio de pantalla en una llamada).
+QVector<qint64> MapWidget::setTargets(const QVector<TargetWithHistory> &targets,
+                                      bool keepOwnedFeatures)
+{
+    beginTargetLoad();
+    clearTargets(keepOwnedFeatures);
+    const QVector<qint64> ids = addTargets(targets);
+    endTargetLoad();
+    return ids;
+}
+
 // Abre una carga de objetivos: las alertas de zona y proximidad dejan de emitirse.
 void MapWidget::beginTargetLoad()
 {

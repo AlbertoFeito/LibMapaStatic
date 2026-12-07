@@ -567,6 +567,30 @@ public:
     //! ¿Hay una carga de objetivos abierta?
     bool isLoadingTargets() const;
 
+    /*!
+     * \brief Da de alta o actualiza MUCHOS objetivos de una vez (cada uno con su historial).
+     *
+     * Equivale a llamar \ref addTarget(const MapTarget &, const QVector<TargetTrackPoint> &) con
+     * cada uno, pero mucho mas barato: el mapa se repinta y las entidades con dueno se
+     * sincronizan UNA vez, y las zonas, la proximidad y el filtro se evaluan UNA vez por objetivo
+     * al final (con su historial ya puesto, del que sale la velocidad estimada), en vez de varias
+     * a medida que se cargan. Las alertas se emiten con normalidad (envolver en
+     * \ref beginTargetLoad si no se quieren).
+     *
+     * \return los ids, en el mismo orden (-1 donde la posicion no era valida).
+     */
+    QVector<qint64> addTargets(const QVector<TargetWithHistory> &targets);
+    /*!
+     * \brief REEMPLAZA todos los objetivos por \a targets: el cambio de pantalla en una llamada.
+     *
+     * Es \ref beginTargetLoad + \ref clearTargets(\a keepOwnedFeatures) + \ref addTargets +
+     * \ref endTargetLoad: silencioso (no salta ninguna alarma de zona ni de proximidad por lo que
+     * ya estaba dentro) y con los sectores con dueno suspendidos hasta que reaparezca su objetivo.
+     * \a keepOwnedFeatures false los borra, como \ref clearTargets.
+     */
+    QVector<qint64> setTargets(const QVector<TargetWithHistory> &targets,
+                               bool keepOwnedFeatures = true);
+
     //! Via rapida del tiempo real: nueva posicion (y rumbo) de un objetivo ya
     //! existente, anadiendola a su traza y a su historial. NaN en el rumbo lo
     //! deja como estaba; \a time es la hora del dato (invalida = ahora).
