@@ -224,6 +224,17 @@ struct TargetTrackPoint
 };
 
 /*!
+ * \brief Un objetivo con su trayectoria ya recorrida, para la carga en lote
+ *        (MapWidget::addTargets / MapWidget::setTargets).
+ */
+struct TargetWithHistory
+{
+    MapTarget target;
+    //! Puntos con hora, en orden, del origen al mas reciente; vacio = sin historial propio.
+    QVector<TargetTrackPoint> history;
+};
+
+/*!
  * \brief Que objetivos mostrar (MapWidget::setTargetFilter).
  *
  * Un objetivo PASA si cumple todos los criterios que se fijen (los que se

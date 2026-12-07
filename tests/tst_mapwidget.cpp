@@ -183,6 +183,8 @@ private slots:
     //! Cambio de pantalla: limpiar quita el resaltado, la carga es silenciosa, la
     //! historia vuelve con sus horas y los sectores y anillos del objetivo reaparecen.
     void screenSwitchReloadsTargetsSilently();
+    //! Carga en lote (addTargets / setTargets): mismo estado que uno a uno, y setTargets en silencio.
+    void batchLoadMatchesOneByOneAndIsSilent();
     //! Varias entidades en el mismo punto: UNA señal de menu con la lista entera.
     void hitTestListsEveryFeatureUnderTheCursor();
     //! highlightWhenSelected = false: se selecciona y avisa, pero no se resalta.
@@ -2882,6 +2884,83 @@ void TstMapWidget::proximityAlertsWarnOfCloseApproach()
     w.removeTarget(ida);
     QCOMPARE(terminan.size(), 2);
     QVERIFY(!w.targetCpa(ida, idb).valid);
+}
+
+// Mismo resultado que cargar uno a uno (ids, historial, alertas de proximidad), con el aviso de
+// cambio del modelo una sola vez; addTargets deja que salten las alarmas de zona y setTargets no.
+void TstMapWidget::batchLoadMatchesOneByOneAndIsSilent()
+{
+    const QDateTime t0 = QDateTime::fromMSecsSinceEpoch(1700000000000LL).toUTC();
+    // 300 objetivos en rejilla; los vecinos (a ~500 m) se acercan lo bastante para alertar.
+    QVector<TargetWithHistory> lote;
+    for (int i = 0; i < 300; ++i) {
+        TargetWithHistory x;
+        x.target.id = 1000 + i;
+        x.target.position = QGeoCoordinate(21.9 + (i / 20) * 0.005, -80.1 + (i % 20) * 0.005);
+        for (int k = 0; k < 5; ++k)
+            x.history.append({ QGeoCoordinate(x.target.position.latitude() - 0.0001 * (5 - k),
+                                              x.target.position.longitude()),
+                               t0.addSecs(k * 10) });
+        lote.append(x);
+    }
+    lote.append(TargetWithHistory());               // posicion invalida: se ignora
+
+    auto carga = [&](MapWidget &w) {
+        w.resize(800, 600);
+        w.setCenter(QGeoCoordinate(22.0, -80.0));
+        MapFeature zona;
+        zona.kind = GeometryKind::Polygon;
+        zona.geometry = { QGeoCoordinate(21.5, -80.5), QGeoCoordinate(22.5, -80.5),
+                          QGeoCoordinate(22.5, -79.5), QGeoCoordinate(21.5, -79.5) };
+        const qint64 z = w.addFeature(zona);
+        QVERIFY(w.watchZone(z));
+        w.setProximityAlert(800.0, 600.0);
+    };
+
+    // Uno a uno (referencia).
+    MapWidget a(baseConfig(m_jsonPath));
+    QVERIFY(a.isReady());
+    carga(a);
+    QSignalSpy entraA(&a, &MapWidget::targetEnteredZone);
+    QElapsedTimer r;
+    r.start();
+    for (int i = 0; i < 300; ++i)
+        QCOMPARE(a.addTarget(lote[i].target, lote[i].history), qint64(1000 + i));
+    const qint64 msUnoAUno = r.elapsed();
+
+    // En lote.
+    MapWidget b(baseConfig(m_jsonPath));
+    QVERIFY(b.isReady());
+    carga(b);
+    QSignalSpy entraB(&b, &MapWidget::targetEnteredZone);
+    r.restart();
+    const QVector<qint64> ids = b.addTargets(lote);
+    const qint64 msLote = r.elapsed();
+    qInfo() << "300 objetivos con proximidad activa: uno a uno" << msUnoAUno << "ms, en lote"
+            << msLote << "ms";
+
+    QCOMPARE(ids.size(), lote.size());
+    QCOMPARE(ids.at(0), qint64(1000));
+    QCOMPARE(ids.last(), qint64(-1));
+    QCOMPARE(b.targets().size(), 300);
+    QCOMPARE(entraB.count(), entraA.count());       // las alarmas de zona saltan igual
+    QCOMPARE(entraB.count(), 300);
+    QCOMPARE(b.targetHistory(1007).size(), a.targetHistory(1007).size());
+    QCOMPARE(b.proximityAlerts().size(), a.proximityAlerts().size());
+    QVERIFY(!b.proximityAlerts().isEmpty());
+
+    // setTargets: reemplaza (los 300 anteriores desaparecen) y en silencio.
+    QSignalSpy entraC(&b, &MapWidget::targetEnteredZone);
+    QSignalSpy alertaC(&b, &MapWidget::proximityAlertRaised);
+    QVector<TargetWithHistory> pocos = lote.mid(0, 40);
+    const QVector<qint64> ids2 = b.setTargets(pocos);
+    QCOMPARE(ids2.size(), 40);
+    QCOMPARE(b.targets().size(), 40);
+    QVERIFY(!b.target(1100).has_value());
+    QCOMPARE(entraC.count(), 0);
+    QCOMPARE(alertaC.count(), 0);
+    QVERIFY(!b.isLoadingTargets());
+    QVERIFY(!b.proximityAlerts().isEmpty());        // el estado si esta al dia
 }
 
 // Dos "aeronaves" a 500 m en planta y 1000 m de altura: con perfil aereo la alerta de 800 m no

@@ -95,7 +95,7 @@ qint64 TargetModel::upsert(MapTarget target, const QDateTime &time)
     anotarHistoria(e, target.position, hora);
     e.lastMsecs = hora.toMSecsSinceEpoch();
 
-    emit changed();
+    emitChanged();
     return target.id;
 }
 
@@ -123,7 +123,7 @@ bool TargetModel::update(qint64 id, const QGeoCoordinate &position,
     anotarHistoria(*it, position, hora);
     it->lastMsecs = hora.toMSecsSinceEpoch();
 
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -168,7 +168,7 @@ bool TargetModel::setHistory(qint64 id, const QVector<TargetTrackPoint> &points)
         for (int i = desde; i < n; ++i)
             e.trail.append(QGeoCoordinate(e.history.at(i).lat, e.history.at(i).lon));
     }
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -181,7 +181,7 @@ bool TargetModel::setVisible(qint64 id, bool visible)
     if (it->target.visible == visible)
         return true;
     it->target.visible = visible;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -215,7 +215,7 @@ bool TargetModel::setTrailLength(qint64 id, std::optional<int> length)
     } else {
         podarTraza(e);
     }
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -233,7 +233,7 @@ bool TargetModel::setLabelHaloColor(qint64 id, std::optional<QColor> color)
     if (it == m_targets.end())
         return false;
     it->target.labelHaloColor = color;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -243,7 +243,7 @@ bool TargetModel::removeAttribute(qint64 id, const QString &key)
     auto it = m_targets.find(id);
     if (it == m_targets.end() || it->target.attributes.remove(key) == 0)
         return false;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -254,7 +254,7 @@ bool TargetModel::setLabel(qint64 id, const QString &text)
     if (it == m_targets.end())
         return false;
     it->target.label = text;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -267,7 +267,7 @@ bool TargetModel::setLabelContent(qint64 id, const QVector<TargetLabelLine> &con
     if (it == m_targets.end())
         return false;
     it->target.labelContent = content;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -279,7 +279,7 @@ bool TargetModel::setLabelOffset(qint64 id, const QPointF &offsetPx)
         return false;
     it->target.labelOffsetPx = offsetPx;
     it->target.labelOffsetSet = true;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -291,7 +291,7 @@ bool TargetModel::clearLabelOffset(qint64 id)
         return false;
     it->target.labelOffsetPx = QPointF(0.0, 0.0);
     it->target.labelOffsetSet = false;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -303,7 +303,7 @@ bool TargetModel::restoreLabelOffset(qint64 id, const QPointF &offsetPx, bool se
         return false;
     it->target.labelOffsetPx = offsetPx;
     it->target.labelOffsetSet = set;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -313,7 +313,7 @@ void TargetModel::setDefaultLabelOffsetPx(const QPointF &offsetPx)
     if (m_defaultLabelOffset == offsetPx)
         return;
     m_defaultLabelOffset = offsetPx;
-    emit changed();
+    emitChanged();
 }
 
 // Cambia el halo por defecto de los rotulos y repinta. Un color invalido = el de siempre.
@@ -323,7 +323,7 @@ void TargetModel::setDefaultLabelHaloColor(const QColor &color)
     if (m_defaultLabelHalo == nuevo)
         return;
     m_defaultLabelHalo = nuevo;
-    emit changed();
+    emitChanged();
 }
 
 // Cambia el color de un objetivo. false si el id no existe.
@@ -333,7 +333,7 @@ bool TargetModel::setColor(qint64 id, const QColor &color)
     if (it == m_targets.end())
         return false;
     it->target.color = color;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -346,7 +346,7 @@ bool TargetModel::setAttribute(qint64 id, const QString &key, const QVariant &va
     if (it == m_targets.end())
         return false;
     it->target.attributes.insert(key, value);
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -365,7 +365,7 @@ bool TargetModel::remove(qint64 id)
 {
     if (m_targets.remove(id) == 0)
         return false;
-    emit changed();
+    emitChanged();
     return true;
 }
 
@@ -375,7 +375,7 @@ void TargetModel::clear()
     if (m_targets.isEmpty())
         return;
     m_targets.clear();
-    emit changed();
+    emitChanged();
 }
 
 // Vacia la traza de un objetivo dejando solo su posicion actual como semilla.
@@ -386,7 +386,7 @@ void TargetModel::clearTrail(qint64 id)
         return;
     it->trail.clear();
     it->trail.append(it->target.position);
-    emit changed();
+    emitChanged();
 }
 
 // Devuelve el objetivo de un id, o nullopt si no existe.
@@ -466,7 +466,7 @@ void TargetModel::setTrailMaxPoints(int maxPoints)
     m_trailMax = maxPoints;
     for (Entry &e : m_targets)
         podarTraza(e);
-    emit changed();
+    emitChanged();
 }
 
 // Hora de la ultima posicion de un objetivo (0 si no existe).
@@ -512,6 +512,33 @@ bool TargetModel::estimateVelocity(qint64 id, qint64 windowMs, double *speed,
     if (course)
         *course = dist > 0.0 ? origen.azimuthTo(e.target.position) : e.target.headingDeg;
     return true;
+}
+
+// Avisa de un cambio, o lo anota si hay un lote abierto (se avisa una sola vez al cerrarlo).
+void TargetModel::emitChanged()
+{
+    if (m_lote > 0)
+        m_cambioEnLote = true;
+    else
+        emit changed();
+}
+
+// Abre un lote: mientras dure, los cambios no emiten `changed` (cada emision hace trabajar a
+// quien escucha: p. ej. recorrer todas las entidades con dueno). Se puede anidar.
+void TargetModel::beginBatch()
+{
+    ++m_lote;
+}
+
+// Cierra un lote; con el ultimo, si hubo cambios, emite `changed` UNA vez.
+void TargetModel::endBatch()
+{
+    if (m_lote == 0)
+        return;
+    if (--m_lote == 0 && m_cambioEnLote) {
+        m_cambioEnLote = false;
+        emit changed();
+    }
 }
 
 } // namespace libmapa
