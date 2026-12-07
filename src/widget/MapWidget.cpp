@@ -187,6 +187,8 @@ public:
     QSet<qint64> zonasSuspendidas;
     // Velocidad (m/s) y rumbo dados por la app; mandan sobre la estima por traza.
     QHash<qint64, QPair<double, double>> reportedVelocity;
+    // Clases cuyo rotulo esta oculto (setTargetLabelKindsHidden).
+    QSet<QString> labelKindsHidden;
     // Velocidad vertical (m/s) dada por la app, solo para el CPA en 3D.
     QHash<qint64, double> reportedVertical;
     // Perfil por tipo de medio (altura en el CPA y umbrales de antiguedad).
@@ -2265,6 +2267,37 @@ bool MapWidget::setTargetVisible(qint64 id, bool visible)
             d->view->setTargetLabelSelected(-1);
     }
     return true;
+}
+
+// Fija o suelta el rotulo de un objetivo.
+bool MapWidget::setTargetLabelPinned(qint64 id, bool pinned)
+{
+    return d->view && d->view->targetModel()->setLabelPinned(id, pinned);
+}
+
+// ¿Tiene el rotulo fijado?
+bool MapWidget::isTargetLabelPinned(qint64 id) const
+{
+    if (!d->view)
+        return false;
+    const auto t = d->view->targetModel()->target(id);
+    return t && t->labelPinned;
+}
+
+// Oculta los rotulos de las clases dadas (el simbolo y la traza se quedan).
+void MapWidget::setTargetLabelKindsHidden(const QStringList &kinds)
+{
+    d->labelKindsHidden = QSet<QString>(kinds.begin(), kinds.end());
+    if (d->view)
+        d->view->targetLayer()->setLabelKindsHidden(d->labelKindsHidden);
+}
+
+// Clases con el rotulo oculto.
+QStringList MapWidget::targetLabelKindsHidden() const
+{
+    QStringList l(d->labelKindsHidden.begin(), d->labelKindsHidden.end());
+    l.sort();
+    return l;
 }
 
 // Flag de visibilidad del propio objetivo (false si no existe).

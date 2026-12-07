@@ -185,6 +185,19 @@ bool TargetModel::setVisible(qint64 id, bool visible)
     return true;
 }
 
+// Fija (o suelta) el rotulo de un objetivo: siempre visible, sin declutter ni presupuesto.
+bool TargetModel::setLabelPinned(qint64 id, bool pinned)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    if (it->target.labelPinned == pinned)
+        return true;
+    it->target.labelPinned = pinned;
+    emit changed();
+    return true;
+}
+
 // Fija o quita la longitud propia de la traza de un objetivo. La traza es una VISTA del
 // historial: al acortarla se recorta; al ampliarla se rehace con los ultimos puntos del
 // historial (como setHistory), y si eso diera menos de lo que ya hay se deja lo que hay.

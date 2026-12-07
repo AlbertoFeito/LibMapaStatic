@@ -7883,6 +7883,23 @@ un fichero por día; hace falta el concepto de "fuente") e intervalo de la densi
   evaluación de zonas y proximidad) y después el archivo.
 - La nota final «con lo de Feito o con lo tuyo» se olvida.
 
+## 197. Rótulo fijado y rótulos ocultos por clase
+
+**Qué faltaba** (punto 11 de las 25 propuestas, Randy): hoy solo saltan el declutter (una etiqueta por celda de 40 px)
+y el presupuesto (150 por defecto) el objetivo seleccionado y el formulario agarrado. El operador no podía decir
+«este rótulo siempre» ni despejar un tipo de medio sin esconderlo.
+
+**Qué se hizo.**
+- `MapTarget::labelPinned` / `MapWidget::setTargetLabelPinned(id, bool)` / `isTargetLabelPinned`: el rótulo se dibuja
+  siempre. Salta declutter, presupuesto, el atenuado del filtro y el ocultar por clase. No manda sobre
+  `labelVisible = false` ni sobre `visible = false` (un objetivo oculto no se dibuja entero).
+- `MapWidget::setTargetLabelKindsHidden(QStringList)` / `targetLabelKindsHidden`: no se dibuja el rótulo de esas
+  clases (el símbolo y la traza sí). Lo conservan el fijado, el seleccionado y el agarrado. Lista vacía = como antes.
+- Por defecto todo igual que antes (nada fijado, ninguna clase oculta). Coste: una comprobación por objetivo dibujado.
+
+**Prueba.** `pinnedLabelsSkipDeclutterAndKindHiding` (rejilla de 400 objetivos: con presupuesto 10 solo se ve el fijado;
+con presupuesto holgado y las dos clases ocultas, solo el fijado; al soltarlo y vaciar la lista, todo vuelve).
+
 ## 198. Carga en lote de objetivos: `addTargets` y `setTargets`
 
 **Qué faltaba** (punto 3 de las 25 propuestas): cargar N objetivos con `addTarget` uno a uno evalúa zonas,

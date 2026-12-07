@@ -81,6 +81,8 @@ public:
      * Solo cambia el flag y avisa para repintar: no toca posicion, traza ni historial.
      */
     bool setVisible(qint64 id, bool visible);
+    //! Fija o suelta el rotulo de un objetivo (MapTarget::labelPinned). false si no existe.
+    bool setLabelPinned(qint64 id, bool pinned);
 
     /*!
      * \brief Fija (o quita, con nullopt) la longitud PROPIA de la traza de un objetivo.
