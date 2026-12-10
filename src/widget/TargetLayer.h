@@ -140,6 +140,24 @@ public:
     int lastLabelsDrawn() const { return m_lastLabels; }
     int lastTrailsDrawn() const { return m_lastTrails; }
 
+    //! Un tramo de traza de una sola banda de altura: de \a first a \a last (indices de
+    //! puntos, ambos incluidos) y su banda (-1 = sin banda: color unico del objetivo).
+    struct TrailRun {
+        int first = 0;
+        int last = 0;
+        int band = -1;
+    };
+    /*!
+     * \brief Parte una traza en tramos seguidos de la misma banda de altura.
+     *
+     * Cada segmento (i-1, i) toma la banda de la altura MEDIA de sus dos puntos (sin banda si
+     * a alguno le falta la altura); los segmentos seguidos de la misma banda forman un tramo, y
+     * dos tramos vecinos comparten el punto donde cambia la banda (la linea no se corta).
+     * Menos de 2 puntos: ningun tramo. Es lo que dibuja la traza con escala de altura.
+     */
+    static QVector<TrailRun> altitudeRuns(const QVector<QGeoCoordinate> &trail,
+                                          const AltitudeColorScale &scale);
+
 protected:
     void applyDefaultAntialiasingHint(QCPPainter *painter) const override;
     void draw(QCPPainter *painter) override;
@@ -155,6 +173,8 @@ private:
     void drawTarget(QPainter *painter, const TargetModel::Entry &e,
                     const QPointF &pos, bool drawTrail, bool drawLabel,
                     bool selected, QSet<qint64> &labelCells) const;
+    // Traza de un objetivo con escala de color por altura: un tramo por banda.
+    void drawTrailByAltitude(QPainter *painter, const TargetModel::Entry &e) const;
     // Historial completo del objetivo seleccionado y marca de su origen.
     void drawHistory(QPainter *painter, const TargetModel::Entry &e) const;
     void drawProximity(QPainter *painter) const;

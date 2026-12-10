@@ -45,6 +45,7 @@ void TargetModel::anotarHistoria(Entry &e, const QGeoCoordinate &pos, const QDat
     p.lat = pos.latitude();
     p.lon = pos.longitude();
     p.msecs = time.isValid() ? time.toMSecsSinceEpoch() : QDateTime::currentMSecsSinceEpoch();
+    p.alt = pos.altitude();
     e.history.append(p);
     aclararHistoria(e);
 }
@@ -144,7 +145,7 @@ bool TargetModel::setHistory(qint64 id, const QVector<TargetTrackPoint> &points)
         if (!p.position.isValid() || !p.time.isValid())
             continue;
         historia.append({p.position.latitude(), p.position.longitude(),
-                         p.time.toMSecsSinceEpoch()});
+                         p.time.toMSecsSinceEpoch(), p.position.altitude()});
     }
     // El historial llega hasta donde esta el objetivo AHORA: si el ultimo punto dado
     // es otro, se cierra con la posicion actual y su hora (nunca anterior al ultimo).
@@ -153,7 +154,8 @@ bool TargetModel::setHistory(qint64 id, const QVector<TargetTrackPoint> &points)
         || historia.last().lon != actual.longitude()) {
         const qint64 ultima = historia.isEmpty() ? 0 : historia.last().msecs;
         const qint64 hora = e.lastMsecs > 0 ? e.lastMsecs : QDateTime::currentMSecsSinceEpoch();
-        historia.append({actual.latitude(), actual.longitude(), std::max(hora, ultima)});
+        historia.append({actual.latitude(), actual.longitude(), std::max(hora, ultima),
+                         actual.altitude()});
     }
     e.history = historia;
     aclararHistoria(e);
@@ -166,7 +168,7 @@ bool TargetModel::setHistory(qint64 id, const QVector<TargetTrackPoint> &points)
         const int desde = largo > 0 ? std::max(0, n - largo) : 0;
         e.trail.reserve(n - desde);
         for (int i = desde; i < n; ++i)
-            e.trail.append(QGeoCoordinate(e.history.at(i).lat, e.history.at(i).lon));
+            e.trail.append(e.history.at(i).coordinate());
     }
     emitChanged();
     return true;
@@ -194,7 +196,20 @@ bool TargetModel::setLabelPinned(qint64 id, bool pinned)
     if (it->target.labelPinned == pinned)
         return true;
     it->target.labelPinned = pinned;
-    emit changed();
+    emitChanged();
+    return true;
+}
+
+// Fija o quita la escala de color por altura de la traza: solo cambia el dibujo.
+bool TargetModel::setTrailAltitudeScale(qint64 id, std::optional<AltitudeColorScale> scale)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    if (scale && scale->isEmpty())
+        scale.reset();
+    it->target.trailAltitudeScale = std::move(scale);
+    emitChanged();
     return true;
 }
 
@@ -217,7 +232,7 @@ bool TargetModel::setTrailLength(qint64 id, std::optional<int> length)
         QVector<QGeoCoordinate> reconstruida;
         reconstruida.reserve(n - desde + 1);
         for (int i = desde; i < n; ++i)
-            reconstruida.append(QGeoCoordinate(e.history.at(i).lat, e.history.at(i).lon));
+            reconstruida.append(e.history.at(i).coordinate());
         // El historial puede dejar fuera la ultima posicion (a menos de la distancia
         // minima del ultimo punto anotado): la traza llega siempre hasta donde esta.
         if (reconstruida.isEmpty() || reconstruida.last() != e.target.position)
@@ -440,7 +455,7 @@ QVector<TargetTrackPoint> TargetModel::history(qint64 id) const
         return out;
     out.reserve(it->history.size());
     for (const HistoryPoint &p : it->history)
-        out.append({ QGeoCoordinate(p.lat, p.lon),
+        out.append({ p.coordinate(),
                      QDateTime::fromMSecsSinceEpoch(p.msecs).toUTC() });
     return out;
 }
@@ -452,7 +467,7 @@ TargetTrackPoint TargetModel::origin(qint64 id) const
     if (it == m_targets.constEnd() || it->history.isEmpty())
         return {};
     const HistoryPoint &p = it->history.first();
-    return { QGeoCoordinate(p.lat, p.lon), QDateTime::fromMSecsSinceEpoch(p.msecs).toUTC() };
+    return { p.coordinate(), QDateTime::fromMSecsSinceEpoch(p.msecs).toUTC() };
 }
 
 // Cambia el tope del historial (minimo 2: origen y posicion actual) y aclara ya

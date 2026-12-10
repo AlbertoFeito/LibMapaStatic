@@ -951,6 +951,16 @@ public:
      * MapTarget::labelVisible = false ni sobre ocultar el objetivo. false si no existe.
      */
     bool setTargetLabelPinned(qint64 id, bool pinned);
+    /*!
+     * \brief Da a la traza de un objetivo un color por ALTURA (ver MapTarget::trailAltitudeScale).
+     *
+     * Necesita que la app de la altura en las posiciones (\c QGeoCoordinate::altitude, metros) en
+     * addTarget / updateTarget o en el historial. Una escala vacia equivale a quitarla. Solo cambia
+     * el dibujo: el historial, las zonas y las alertas no. false si el objetivo no existe.
+     */
+    bool setTargetTrailAltitudeScale(qint64 id, const AltitudeColorScale &scale);
+    //! Quita la escala: la traza vuelve a su color unico.
+    bool clearTargetTrailAltitudeScale(qint64 id);
     //! ¿Tiene el rotulo fijado? (false si no existe).
     bool isTargetLabelPinned(qint64 id) const;
     /*!

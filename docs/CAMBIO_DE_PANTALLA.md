@@ -165,7 +165,7 @@ almacén de la app.
 - **No persiste nada a disco:** tras reiniciar se empieza de cero. El almacén de la app vive en
   memoria; si hace falta sobrevivir a un reinicio, lo guarda la app.
 - **Las alertas de zona y proximidad de una pantalla oculta no saltan.**
-- **Memoria:** un punto de historial son 24 bytes; 1000 objetivos con 5000 puntos son unos 120 MB en
+- **Memoria:** un punto de historial son 32 bytes (con la altura, desde la §199 de la bitácora); 1000 objetivos con 5000 puntos son unos 160 MB en
   la librería **más** la copia del almacén de la app (cifras estimadas, no medidas).
 - El coste de cargar 1000 objetivos con 150 entidades se estimó despreciable, **sin medirlo**. Si se
   nota lento el cambio, hay que medirlo.

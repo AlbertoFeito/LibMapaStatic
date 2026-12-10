@@ -46,3 +46,4 @@ al final; al fusionarse, no se borra.
 | `claude/fijar-rotulo` | pendiente | Rótulo fijado por objetivo (salta declutter y presupuesto) y ocultar rótulos por clase (`setTargetLabelPinned`, `setTargetLabelKindsHidden`) |
 | `claude/carga-en-lote` | pendiente | Carga en lote de objetivos con historial: `addTargets` y `setTargets` (una sola sincronización y una sola evaluación al final) |
 | `claude/diseno-archivo` | pendiente | Diseño (solo documento) del archivo de seguimiento configurable: procesado, crudo por fuente y eventos, un fichero por día |
+| `claude/traza-gradiente-altura` | pendiente | Traza con color por altura (`AltitudeColorScale`, `setTargetTrailAltitudeScale`); el historial guarda la altura |

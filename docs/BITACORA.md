@@ -7919,3 +7919,42 @@ las entidades con dueño a cada cambio del modelo: coste N × (entidades) y, con
 contenedor): uno a uno 177 ms, en lote 120 ms. Con entidades con dueño el ahorro debe ser mayor (no medido).
 **Prueba:** `batchLoadMatchesOneByOneAndIsSilent` (mismo estado y mismas alarmas que uno a uno; `setTargets`
 reemplaza y no emite nada).
+
+## 199. Traza con color por altura (`AltitudeColorScale`)
+
+**Qué se pidió.** Que la librería dibuje la traza de un objetivo con un gradiente de color según su altura, como hoy
+lo hace la app SATA-1 con su propio código (apaga la traza de la librería y pinta polilíneas por banda), pero como
+función nativa y general (barcos, aviones, drones). La app no se toca.
+
+**Antes de tocar nada, dos comprobaciones.**
+- ¿La traza conserva la altura? En el camino en vivo sí (`addTarget`/`updateTarget` guardan el `QGeoCoordinate` tal
+  cual). Pero la traza REHECHA desde el historial la perdía: `HistoryPoint` solo guardaba lat, lon y hora, y la traza
+  se rehace desde ahí al sembrar historial (`addTarget` con historia, `setTargetHistory`, `setTargets` en el cambio de
+  pantalla) y al ampliar la longitud de la traza. Ese fue el paso 1.
+- ¿Hay perfiles JSON de objetivos? No: la configuración por tipo (`TargetKindProfile`) es una estructura C++ que pone
+  la app. No se inventa un enganche JSON; el tipo queda listo para cuando exista.
+
+**Qué se hizo.**
+1. `TargetModel::HistoryPoint` guarda la altura (`alt`, metros, NaN = sin dato) y `coordinate()` la devuelve. Pasa de
+   24 a 32 bytes por punto (1000 objetivos × 5000 puntos: de unos 120 a unos 160 MB, estimado). `targetHistory`,
+   `targetOrigin` y la traza rehecha la conservan.
+2. `AltitudeColorBand {minMeters, maxMeters, color}` y `AltitudeColorScale {bands; bandFor; colorFor}` en
+   `MapTarget.h`: la escala es DATO de la app, en METROS, sin bandas en la librería. Primera banda que contiene la
+   altura; [min, max).
+3. `MapTarget::trailAltitudeScale` (opcional) y `MapWidget::setTargetTrailAltitudeScale / clearTargetTrailAltitudeScale`.
+4. Dibujo (`TargetLayer::drawTrailByAltitude`): cada segmento toma la banda de la altura MEDIA de sus dos puntos; los
+   segmentos seguidos de la misma banda salen en una sola polilínea (`TargetLayer::altitudeRuns`), con el color de la
+   banda tal cual (su alfa lo decide la app). Sin altura en un extremo, o fuera de banda, ese tramo va con el color
+   único (alfa 140). Mismo grosor (1,5 px) y misma decimación (2 px); el punto donde cambia la banda cierra un tramo y
+   abre el siguiente, así la línea no se corta. Las tres cifras de la traza pasan a constantes con nombre.
+- Sin escala, el código de la traza de siempre no cambia: el test compara la imagen píxel a píxel.
+- De paso: `setLabelPinned` emitía `changed` aunque hubiera un lote abierto (los dos PR se cruzaron); ahora respeta el lote.
+
+**Fuera de alcance:** migrar SATA-1 a la función nativa, el editor de la escala, cortar la traza ante saltos
+implausibles y los estilos discontinuos (predicción, repetición): son de la app. El historial sigue sin anotar un
+punto si la posición horizontal no cambia más de la distancia mínima (un ascenso en vertical puro no deja puntos).
+
+**Pruebas.** `tst_targetmodel`: bandas (bordes, fuera de rango, NaN, banda abierta), tramos contiguos (7 puntos con un
+hueco sin altura → 4 tramos), altura en historial, origen y traza rehecha. `tst_mapwidget`: sin escala y con escala
+fuera de rango la imagen es idéntica; con escala aparecen los píxeles del color de la banda solo en el objetivo con
+altura; al quitarla, la imagen vuelve a ser idéntica.

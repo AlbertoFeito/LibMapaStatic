@@ -239,6 +239,8 @@ private slots:
     void proximityAlertsWarnOfCloseApproach();
     //! Perfil por tipo de medio: el CPA usa la altura solo si los dos son aereos.
     void kindProfileUsesAltitudeInCpa();
+    //! Traza con escala de color por altura: sin escala, igual que siempre; con ella, color de banda.
+    void trailAltitudeScaleColorsTrail();
     //! Rotulo fijado (salta declutter y presupuesto) y ocultar rotulos por clase.
     void pinnedLabelsSkipDeclutterAndKindHiding();
     //! Antiguedad por tipo: umbrales, señal, reloj inyectable y atenuado opt-in.
@@ -2962,7 +2964,7 @@ void TstMapWidget::batchLoadMatchesOneByOneAndIsSilent()
                                t0.addSecs(k * 10) });
         lote.append(x);
     }
-    lote.append(TargetWithHistory());               // posicion invalida: se ignora
+    lote.resize(lote.size() + 1);                   // posicion invalida: se ignora
 
     auto carga = [&](MapWidget &w) {
         w.resize(800, 600);
@@ -3020,6 +3022,73 @@ void TstMapWidget::batchLoadMatchesOneByOneAndIsSilent()
     QCOMPARE(alertaC.count(), 0);
     QVERIFY(!b.isLoadingTargets());
     QVERIFY(!b.proximityAlerts().isEmpty());        // el estado si esta al dia
+}
+
+// Un objetivo que sube de 100 a 1900 m con traza: sin escala se ve como siempre; con una
+// escala azul la traza lleva pixeles azules; fuera de banda o sin altura cae al color unico
+// (imagen identica); quitarla deja la imagen exactamente como al principio.
+void TstMapWidget::trailAltitudeScaleColorsTrail()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(400, 400);
+    w.setZoom(13);
+    w.setCenter(QGeoCoordinate(22.0, -79.97));
+    w.setTargetHistoryMinDistance(0.0);
+
+    MapTarget t;
+    t.position = QGeoCoordinate(21.985, -79.97, 100.0);
+    t.color = QColor(255, 140, 0);
+    t.labelVisible = false;
+    const qint64 id = w.addTarget(t);
+    for (int i = 1; i <= 10; ++i)
+        QVERIFY(w.updateTarget(id, QGeoCoordinate(21.985 + i * 0.003, -79.97, 100.0 + i * 180.0)));
+    // Otro sin altura, para ver que con escala sigue igual.
+    MapTarget sinAltura;
+    sinAltura.position = QGeoCoordinate(21.985, -79.96);
+    sinAltura.labelVisible = false;
+    const qint64 id2 = w.addTarget(sinAltura);
+    for (int i = 1; i <= 10; ++i)
+        QVERIFY(w.updateTarget(id2, QGeoCoordinate(21.985 + i * 0.003, -79.96)));
+
+    w.show();
+    QTest::qWait(80);
+    const QImage normal = w.grab().toImage();
+    // Pixeles de un color exacto en la imagen.
+    const auto cuenta = [](const QImage &img, QRgb c) {
+        int n = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                n += (img.pixel(x, y) & 0xffffff) == (c & 0xffffff);
+        return n;
+    };
+    const QRgb azul = qRgb(0, 0, 255);
+    QCOMPARE(cuenta(normal, azul), 0);
+
+    // Escala que no contiene ninguna de sus alturas: cae al color unico, imagen identica.
+    AltitudeColorScale fuera;
+    fuera.bands = { { 5000.0, 9000.0, QColor(0, 0, 255) } };
+    QVERIFY(w.setTargetTrailAltitudeScale(id, fuera));
+    QVERIFY(w.setTargetTrailAltitudeScale(id2, fuera));
+    QTest::qWait(80);
+    QCOMPARE(w.grab().toImage(), normal);
+
+    // Escala que la cubre: la traza del que tiene altura pasa a azul; la del otro no cambia.
+    AltitudeColorScale e;
+    e.bands = { { 0.0, 1000.0, QColor(0, 0, 255) }, { 1000.0, 3000.0, QColor(0, 0, 255) } };
+    QVERIFY(w.setTargetTrailAltitudeScale(id, e));
+    QVERIFY(w.setTargetTrailAltitudeScale(id2, e));
+    QTest::qWait(80);
+    const QImage conEscala = w.grab().toImage();
+    QVERIFY2(cuenta(conEscala, azul) > 50,
+             qPrintable(QStringLiteral("pixeles azules: %1").arg(cuenta(conEscala, azul))));
+
+    // Quitarla devuelve exactamente la imagen de siempre.
+    QVERIFY(w.clearTargetTrailAltitudeScale(id));
+    QVERIFY(w.clearTargetTrailAltitudeScale(id2));
+    QVERIFY(!w.clearTargetTrailAltitudeScale(99999));
+    QTest::qWait(80);
+    QCOMPARE(w.grab().toImage(), normal);
 }
 
 // Dos "aeronaves" a 500 m en planta y 1000 m de altura: con perfil aereo la alerta de 800 m no
