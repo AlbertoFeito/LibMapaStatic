@@ -2275,6 +2275,18 @@ bool MapWidget::setTargetLabelPinned(qint64 id, bool pinned)
     return d->view && d->view->targetModel()->setLabelPinned(id, pinned);
 }
 
+// Escala de color por altura de la traza de un objetivo (vacia = quitarla).
+bool MapWidget::setTargetTrailAltitudeScale(qint64 id, const AltitudeColorScale &scale)
+{
+    return d->view && d->view->targetModel()->setTrailAltitudeScale(id, scale);
+}
+
+// Quita la escala de color por altura: la traza vuelve a su color unico.
+bool MapWidget::clearTargetTrailAltitudeScale(qint64 id)
+{
+    return d->view && d->view->targetModel()->setTrailAltitudeScale(id, std::nullopt);
+}
+
 // ¿Tiene el rotulo fijado?
 bool MapWidget::isTargetLabelPinned(qint64 id) const
 {

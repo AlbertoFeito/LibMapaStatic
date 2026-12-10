@@ -75,6 +75,53 @@ struct TargetLabelFormat
 };
 
 /*!
+ * \brief Una banda de altura con su color (ver \ref AltitudeColorScale).
+ *
+ * Cubre las alturas \a minMeters <= h < \a maxMeters, en METROS (la unidad de
+ * \c QGeoCoordinate::altitude). Un extremo infinito deja la banda abierta por ese lado.
+ */
+struct AltitudeColorBand
+{
+    double minMeters = -std::numeric_limits<double>::infinity();
+    double maxMeters = std::numeric_limits<double>::infinity();
+    //! Color de la traza en esta banda, con su alfa (lo decide la app).
+    QColor color;
+};
+
+/*!
+ * \brief Escala de color por ALTURA para la traza de un objetivo (MapTarget::trailAltitudeScale).
+ *
+ * Es un DATO que pone la app: la libreria no trae bandas ni colores propios. Sirve para
+ * cualquier objetivo con altura (aeronave, dron, globo...). Las bandas se prueban en orden y
+ * gana la primera que contiene la altura; una altura que no cae en ninguna, o NaN (sin dato),
+ * no tiene banda y su tramo se dibuja con el color unico del objetivo.
+ */
+struct AltitudeColorScale
+{
+    QVector<AltitudeColorBand> bands;
+
+    //! Indice de la banda de una altura en metros; -1 si no cae en ninguna o es NaN.
+    int bandFor(double altitudeMeters) const
+    {
+        if (std::isnan(altitudeMeters))
+            return -1;
+        for (int i = 0; i < bands.size(); ++i)
+            if (altitudeMeters >= bands.at(i).minMeters && altitudeMeters < bands.at(i).maxMeters)
+                return i;
+        return -1;
+    }
+
+    //! Color de una altura en metros; invalido si no tiene banda.
+    QColor colorFor(double altitudeMeters) const
+    {
+        const int b = bandFor(altitudeMeters);
+        return b >= 0 ? bands.at(b).color : QColor();
+    }
+
+    bool isEmpty() const { return bands.isEmpty(); }
+};
+
+/*!
  * \brief Estado de ANTIGUEDAD de un objetivo (la edad de su ultima posicion), segun el
  *        perfil de su tipo de medio (\ref TargetKindProfile).
  */
@@ -186,6 +233,17 @@ struct MapTarget
      * Al ampliarla se reconstruye desde el historial. Ver \ref MapWidget::setTargetTrailLengthFor.
      */
     std::optional<int> trailLength;
+
+    /*!
+     * \brief Escala de color por ALTURA de la traza de este objetivo.
+     *
+     * Sin fijar (por defecto) o vacia, la traza es de un solo color, como siempre (\a color con
+     * alfa 140). Fijada, cada tramo entre dos posiciones toma el color de la banda de su altura
+     * MEDIA (\c QGeoCoordinate::altitude, metros), y los tramos seguidos de la misma banda salen en
+     * una sola linea. Un tramo sin altura en alguno de sus extremos, o fuera de toda banda, cae al
+     * color unico. Ver \ref MapWidget::setTargetTrailAltitudeScale.
+     */
+    std::optional<AltitudeColorScale> trailAltitudeScale;
 
     /*!
      * \brief Color PROPIO del halo del rotulo (formulario) de este objetivo.

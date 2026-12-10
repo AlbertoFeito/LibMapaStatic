@@ -18,6 +18,13 @@
 
 namespace libmapa {
 
+namespace {
+// Aspecto de la traza de los objetivos (la de un solo color y la de escala de altura).
+constexpr int kAlfaTrazaUnica = 140;        // alfa del color unico: la traza no tapa el mapa
+constexpr double kAnchoTraza = 1.5;         // grosor en pixeles
+constexpr double kDecimacionTrazaPx = 2.0;  // se saltan puntos a menos de esto del anterior
+} // namespace
+
 TargetLayer::TargetLayer(QCustomPlot *parent, TargetModel *model)
     : QCPLayerable(parent)
     , m_model(model)
@@ -460,6 +467,58 @@ void TargetLayer::drawHistory(QPainter *painter, const TargetModel::Entry &e) co
     painter->restore();
 }
 
+// Tramos de una misma banda de altura: banda por la altura media de cada segmento, y un
+// tramo nuevo cada vez que cambia (el punto del cambio cierra uno y abre el siguiente).
+QVector<TargetLayer::TrailRun> TargetLayer::altitudeRuns(const QVector<QGeoCoordinate> &trail,
+                                                         const AltitudeColorScale &scale)
+{
+    QVector<TrailRun> tramos;
+    for (int i = 1; i < trail.size(); ++i) {
+        const double a = trail.at(i - 1).altitude(), b = trail.at(i).altitude();
+        // Sin altura en un extremo no hay media: el segmento va sin banda (NaN -> -1).
+        const int banda = scale.bandFor((a + b) / 2.0);
+        if (!tramos.isEmpty() && tramos.last().band == banda)
+            tramos.last().last = i;
+        else
+            tramos.append({ i - 1, i, banda });
+    }
+    return tramos;
+}
+
+// Dibuja la traza por tramos de banda de altura, cada uno con su color (o el color unico del
+// objetivo si no tiene banda), con el mismo grosor y la misma decimacion que la de un color. El
+// ultimo punto de cada tramo se dibuja siempre, para que tramos vecinos queden unidos.
+void TargetLayer::drawTrailByAltitude(QPainter *painter, const TargetModel::Entry &e) const
+{
+    const MapTarget &t = e.target;
+    const QVector<TrailRun> tramos = altitudeRuns(e.trail, *t.trailAltitudeScale);
+    QColor colorUnico = t.color;
+    colorUnico.setAlpha(kAlfaTrazaUnica);
+    painter->setBrush(Qt::NoBrush);
+    painter->setRenderHint(QPainter::Antialiasing, false);
+    bool dibujada = false;
+    for (const TrailRun &tramo : tramos) {
+        QPolygonF linea;
+        linea.reserve(tramo.last - tramo.first + 1);
+        for (int i = tramo.first; i <= tramo.last; ++i) {
+            const QPointF p = screenPos(e.trail.at(i));
+            if (linea.isEmpty() || i == tramo.last
+                || QLineF(linea.last(), p).length() >= kDecimacionTrazaPx)
+                linea.append(p);
+        }
+        if (linea.size() < 2)
+            continue;
+        QPen pen(tramo.band >= 0 ? t.trailAltitudeScale->bands.at(tramo.band).color : colorUnico);
+        pen.setWidthF(kAnchoTraza);
+        painter->setPen(pen);
+        painter->drawPolyline(linea);
+        dibujada = true;
+    }
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    if (dibujada)
+        ++m_lastTrails;
+}
+
 // Dibuja UN objetivo ya situado en 'pos': su traza (si drawTrail), su simbolo
 // (icono de la app o galon por defecto) y su etiqueta (si drawLabel y la celda
 // de pantalla esta libre: declutter). El culling ya lo hizo draw().
@@ -479,7 +538,10 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
     }
 
     // --- Traza -------------------------------------------------------------
-    if (drawTrail && t.trailVisible && e.trail.size() >= 2) {
+    if (drawTrail && t.trailVisible && e.trail.size() >= 2 && t.trailAltitudeScale
+        && !t.trailAltitudeScale->isEmpty()) {
+        drawTrailByAltitude(painter, e);
+    } else if (drawTrail && t.trailVisible && e.trail.size() >= 2) {
         // Decimacion: se saltan los puntos que caen a menos de 2 px del ultimo
         // dibujado. Al alejar el zoom una traza larga son muchos puntos pegados;
         // dibujar la mitad no se nota y ahorra la mayor parte del coste.
@@ -489,7 +551,7 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
         bool primero = true;
         for (const QGeoCoordinate &c : e.trail) {
             const QPointF p = screenPos(c);
-            if (primero || QLineF(ultimo, p).length() >= 2.0) {
+            if (primero || QLineF(ultimo, p).length() >= kDecimacionTrazaPx) {
                 linea.append(p);
                 ultimo = p;
                 primero = false;
@@ -497,9 +559,9 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
         }
         if (linea.size() >= 2) {
             QColor colorTraza = t.color;
-            colorTraza.setAlpha(140);
+            colorTraza.setAlpha(kAlfaTrazaUnica);
             QPen pen(colorTraza);
-            pen.setWidthF(1.5);
+            pen.setWidthF(kAnchoTraza);
             painter->setPen(pen);
             painter->setBrush(Qt::NoBrush);
             // La traza sin suavizado: con miles de objetivos es donde mas se nota.

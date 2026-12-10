@@ -29,13 +29,22 @@ public:
     explicit TargetModel(QObject *parent = nullptr);
 
     //! Estado guardado: el objetivo mas su traza (posiciones recientes).
-    //! Punto del historial guardado de forma compacta (24 bytes): con miles
+    //! Punto del historial guardado de forma compacta (32 bytes): con miles
     //! de objetivos y horas de seguimiento, QGeoCoordinate+QDateTime por punto
-    //! costaria varias veces mas memoria.
+    //! costaria varias veces mas memoria. La altura (metros, NaN = sin dato) se
+    //! guarda para que la traza rehecha desde el historial (cambio de pantalla,
+    //! ampliar la traza) la conserve: la usa la traza por color de altura.
     struct HistoryPoint {
         double lat = 0.0;
         double lon = 0.0;
         qint64 msecs = 0;      //!< ms desde epoch, UTC
+        double alt = std::numeric_limits<double>::quiet_NaN();
+
+        //! Posicion del punto, con su altura si la tiene.
+        QGeoCoordinate coordinate() const
+        {
+            return std::isfinite(alt) ? QGeoCoordinate(lat, lon, alt) : QGeoCoordinate(lat, lon);
+        }
     };
 
     struct Entry {
@@ -83,6 +92,8 @@ public:
     bool setVisible(qint64 id, bool visible);
     //! Fija o suelta el rotulo de un objetivo (MapTarget::labelPinned). false si no existe.
     bool setLabelPinned(qint64 id, bool pinned);
+    //! Fija o quita la escala de color por altura de la traza (vacia = quitarla). false si no existe.
+    bool setTrailAltitudeScale(qint64 id, std::optional<AltitudeColorScale> scale);
 
     /*!
      * \brief Fija (o quita, con nullopt) la longitud PROPIA de la traza de un objetivo.

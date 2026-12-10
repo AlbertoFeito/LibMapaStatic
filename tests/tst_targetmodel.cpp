@@ -1,3 +1,4 @@
+#include "widget/TargetLayer.h"
 #include "widget/TargetModel.h"
 
 #include <QSignalSpy>
@@ -11,6 +12,9 @@ class TstTargetModel : public QObject
     Q_OBJECT
 
 private slots:
+    void altitudeScaleBands();
+    void altitudeRunsGroupContiguousBands();
+    void historyAndRebuiltTrailKeepAltitude();
     void assignsIdAndOpensTrail();
     void updateStreamsPositionsIntoTrail();
     void capsTrailLength();
@@ -580,6 +584,100 @@ void TstTargetModel::defaultLabelHaloAndOwnOverride()
     QCOMPARE(m.defaultLabelHaloColor().alpha(), 0);
     m.setDefaultLabelHaloColor(QColor());
     QCOMPARE(m.defaultLabelHaloColor(), deSiempre);
+}
+
+// Escala de dos bandas en metros [0,1000) y [1000,3000): bordes, fuera de rango y NaN.
+void TstTargetModel::altitudeScaleBands()
+{
+    AltitudeColorScale e;
+    QVERIFY(e.isEmpty());
+    QCOMPARE(e.bandFor(500.0), -1);
+    e.bands = { { 0.0, 1000.0, Qt::green }, { 1000.0, 3000.0, Qt::red } };
+    QCOMPARE(e.bandFor(0.0), 0);
+    QCOMPARE(e.bandFor(999.9), 0);
+    QCOMPARE(e.bandFor(1000.0), 1);          // el maximo es excluyente
+    QCOMPARE(e.bandFor(2999.0), 1);
+    QCOMPARE(e.bandFor(3000.0), -1);         // fuera de toda banda
+    QCOMPARE(e.bandFor(-5.0), -1);
+    QCOMPARE(e.bandFor(std::numeric_limits<double>::quiet_NaN()), -1);
+    QCOMPARE(e.colorFor(1500.0), QColor(Qt::red));
+    QVERIFY(!e.colorFor(5000.0).isValid());
+    // Banda abierta por arriba (maximo infinito por defecto).
+    e.bands.append({ 3000.0, std::numeric_limits<double>::infinity(), Qt::blue });
+    QCOMPARE(e.bandFor(12000.0), 2);
+}
+
+// Traza de 7 puntos a 100, 200, 1100, 1200, (sin altura), 300, 400 m. Segmentos por altura
+// media: 150(b0) 650(b0) 1150(b1) NaN NaN 350(b0): tramos [0-2]b0, [2-3]b1, [3-5]-1, [5-6]b0.
+void TstTargetModel::altitudeRunsGroupContiguousBands()
+{
+    AltitudeColorScale e;
+    e.bands = { { 0.0, 1000.0, Qt::green }, { 1000.0, 3000.0, Qt::red } };
+    const QVector<double> alturas = { 100, 200, 1100, 1200,
+                                      std::numeric_limits<double>::quiet_NaN(), 300, 400 };
+    QVector<QGeoCoordinate> traza;
+    for (int i = 0; i < alturas.size(); ++i) {
+        QGeoCoordinate c(22.0 + i * 0.001, -80.0);
+        if (!std::isnan(alturas.at(i)))
+            c.setAltitude(alturas.at(i));
+        traza.append(c);
+    }
+    const auto tramos = TargetLayer::altitudeRuns(traza, e);
+    QCOMPARE(tramos.size(), 4);
+    QCOMPARE(tramos[0].first, 0); QCOMPARE(tramos[0].last, 2); QCOMPARE(tramos[0].band, 0);
+    QCOMPARE(tramos[1].first, 2); QCOMPARE(tramos[1].last, 3); QCOMPARE(tramos[1].band, 1);
+    QCOMPARE(tramos[2].first, 3); QCOMPARE(tramos[2].last, 5); QCOMPARE(tramos[2].band, -1);
+    QCOMPARE(tramos[3].first, 5); QCOMPARE(tramos[3].last, 6); QCOMPARE(tramos[3].band, 0);
+    // Menos de 2 puntos: nada que dibujar.
+    QVERIFY(TargetLayer::altitudeRuns({}, e).isEmpty());
+    QVERIFY(TargetLayer::altitudeRuns({ traza.first() }, e).isEmpty());
+}
+
+// La altura viaja por el historial: la da updateTarget o setHistory, sale en history() y en la
+// traza rehecha al ampliarla (antes se perdia: el punto guardaba solo lat, lon y hora).
+void TstTargetModel::historyAndRebuiltTrailKeepAltitude()
+{
+    TargetModel m;
+    m.setHistoryMinDistance(0.0);
+    MapTarget t;
+    t.position = QGeoCoordinate(22.0, -80.0, 500.0);
+    const qint64 id = m.upsert(t, QDateTime::fromMSecsSinceEpoch(1700000000000LL));
+    QVERIFY(m.update(id, QGeoCoordinate(22.001, -80.0, 650.0), 0.0,
+                     QDateTime::fromMSecsSinceEpoch(1700000010000LL)));
+    QVERIFY(m.update(id, QGeoCoordinate(22.002, -80.0), 0.0,      // sin altura
+                     QDateTime::fromMSecsSinceEpoch(1700000020000LL)));
+    const auto h = m.history(id);
+    QCOMPARE(h.size(), 3);
+    QCOMPARE(h[0].position.altitude(), 500.0);
+    QCOMPARE(h[1].position.altitude(), 650.0);
+    QVERIFY(std::isnan(h[2].position.altitude()));
+    QCOMPARE(m.origin(id).position.altitude(), 500.0);
+
+    // Historial sembrado por la app (cambio de pantalla): la traza que se dibuja lo conserva.
+    QVector<TargetTrackPoint> sembrada;
+    for (int i = 0; i < 4; ++i)
+        sembrada.append({ QGeoCoordinate(21.9 + i * 0.001, -80.0, 100.0 * (i + 1)),
+                          QDateTime::fromMSecsSinceEpoch(1700000000000LL + i * 1000) });
+    MapTarget t2;
+    t2.position = sembrada.last().position;
+    const qint64 id2 = m.upsert(t2, sembrada.last().time);
+    QVERIFY(m.setHistory(id2, sembrada));
+    QCOMPARE(m.trail(id2).size(), 4);
+    QCOMPARE(m.trail(id2).first().altitude(), 100.0);
+    // Acortar y volver a ampliar la traza la rehace desde el historial, con altura.
+    QVERIFY(m.setTrailLength(id2, 1));
+    QVERIFY(m.setTrailLength(id2, std::nullopt));
+    QCOMPARE(m.trail(id2).size(), 4);
+    QCOMPARE(m.trail(id2).at(1).altitude(), 200.0);
+
+    // Escala: vacia equivale a quitarla.
+    AltitudeColorScale e;
+    QVERIFY(m.setTrailAltitudeScale(id2, e));
+    QVERIFY(!m.target(id2)->trailAltitudeScale.has_value());
+    e.bands = { { 0.0, 1000.0, Qt::green } };
+    QVERIFY(m.setTrailAltitudeScale(id2, e));
+    QCOMPARE(m.target(id2)->trailAltitudeScale->bands.size(), 1);
+    QVERIFY(!m.setTrailAltitudeScale(99999, e));
 }
 
 QTEST_MAIN(TstTargetModel)

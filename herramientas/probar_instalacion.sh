@@ -11,7 +11,7 @@
 #       el indice de lugares de prueba; sin red);
 #    3. compila TODOS los ejemplos (examples/CMakeLists.txt) contra el prefijo;
 #    4. arranca app_minima, visor_gpx, editor_rutas, buscador_lugares, medidor_campo, monitor_trafico, vigilancia_zonas,
-#       analisis_terreno, rutas_tierra (con su propia red de demostracion), laboratorio_rotulos, laboratorio_anillos, cambio_pantalla, emisor_nmea y cliente_telemetria con
+#       analisis_terreno, rutas_tierra (con su propia red de demostracion), laboratorio_rotulos, laboratorio_anillos, cambio_pantalla, traza_altura, emisor_nmea y cliente_telemetria con
 #       --comprobar, y check_data, sobre ese paquete.
 #
 #  libtelemetria (decodificador NMEA/AIS) se instala en el mismo prefijo que libmapa: tambien se comprueba aqui.
@@ -177,6 +177,11 @@ LABORATORIO="$(find "$TRABAJO/ejemplos" -type f -name laboratorio_rotulos -perm 
 CAMBIO="$(find "$TRABAJO/ejemplos" -type f -name cambio_pantalla -perm -u+x | head -1)"
 [ -n "$CAMBIO" ] || fallo "no se encuentra cambio_pantalla compilado"
 "$CAMBIO" "$PAQ" --comprobar || fallo "cambio_pantalla --comprobar no sale con 0"
+
+# traza_altura: traza con color por altura (escala de aviacion, fuera de rango y cambio de pantalla que conserva la altura).
+TRAZA="$(find "$TRABAJO/ejemplos" -type f -name traza_altura -perm -u+x | head -1)"
+[ -n "$TRAZA" ] || fallo "no se encuentra traza_altura compilado"
+"$TRAZA" "$PAQ" --comprobar || fallo "traza_altura --comprobar no sale con 0"
 
 # cliente_telemetria: barco propio, contactos AIS, ruido, mensaje publicado de referencia, UDP real, captura y glosario.
 CLIENTE="$(find "$TRABAJO/ejemplos" -type f -name cliente_telemetria -perm -u+x | head -1)"
