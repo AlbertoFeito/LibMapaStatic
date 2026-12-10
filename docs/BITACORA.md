@@ -7958,3 +7958,9 @@ punto si la posición horizontal no cambia más de la distancia mínima (un asce
 hueco sin altura → 4 tramos), altura en historial, origen y traza rehecha. `tst_mapwidget`: sin escala y con escala
 fuera de rango la imagen es idéntica; con escala aparecen los píxeles del color de la banda solo en el objetivo con
 altura; al quitarla, la imagen vuelve a ser idéntica.
+
+**Ejemplo** (`examples/traza_altura`, añadido en la misma rama): avión que sube y baja entre ~100 y 8900 m, dron entre
+5 y 145 m y barco sin altura; selector de escala (ninguna, aviación de 5 bandas, dron de 3, fuera de rango), leyenda y
+cambio de pantalla de ida y vuelta (`setTargets` con el historial). `--comprobar` cuenta en la imagen los píxeles de
+los colores de banda: ninguno sin escala ni con la de fuera de rango, todas las bandas que recorre el avión con la de
+aviación, y siguen tras el cambio de pantalla. Entra en `probar_instalacion.sh`.
