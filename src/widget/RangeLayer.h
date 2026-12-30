@@ -7,6 +7,7 @@
 
 #include <QGeoCoordinate>
 #include <QMap>
+#include <QSet>
 #include <functional>
 
 namespace libmapa {
@@ -45,6 +46,9 @@ public:
     qint64 addBearing(const BearingLine &line);
     bool updateBearing(qint64 id, const BearingLine &line);
     bool remove(qint64 id);
+    //! Quita los anillos de estos objetivos y las marcaciones que salen de ellos o llegan a
+    //! ellos. Devuelve cuantos quito.
+    int removeOfTargets(const QSet<qint64> &targetIds);
     void clear();
     QVector<qint64> ids() const;
     //! Copia de unos anillos / una marcacion por id. false si no es de ese tipo.

@@ -474,6 +474,35 @@ QVector<qint64> OverlayModel::ownedFeatureIds() const
     return ids;
 }
 
+// Quita de una vez lo que cuelga de unos objetivos (y lo que cuelgue a su vez de esas entidades).
+int OverlayModel::removeOwnedByTargets(const QSet<qint64> &targetIds)
+{
+    QSet<qint64> fuera;
+    for (auto it = m_features.constBegin(); it != m_features.constEnd(); ++it)
+        if (it->isRound() && it->originTargetId >= 0 && targetIds.contains(it->originTargetId))
+            fuera.insert(it.key());
+    if (fuera.isEmpty())
+        return 0;
+    const QSet<qint64> duenas = fuera;
+    for (auto it = m_features.constBegin(); it != m_features.constEnd(); ++it)
+        if (it->isRound() && it->originTargetId < 0 && duenas.contains(it->originFeatureId))
+            fuera.insert(it.key());
+    for (const qint64 id : fuera) {
+        m_features.remove(id);
+        m_suspendidas.remove(id);
+    }
+    m_idxSucio = true;
+    if (fuera.contains(m_selected)) {
+        m_selected = -1;
+        emit selectionChanged(-1);
+    }
+    for (const qint64 id : fuera)
+        emit featureRemoved(id);
+    emit layersChanged();
+    emit changed();
+    return int(fuera.size());
+}
+
 // Centro nuevo de un circulo o sector que sigue a su dueno: sin paso de deshacer.
 bool OverlayModel::moveCenter(qint64 id, const QGeoCoordinate &center)
 {

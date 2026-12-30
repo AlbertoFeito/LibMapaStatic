@@ -241,6 +241,12 @@ private slots:
     void kindProfileUsesAltitudeInCpa();
     //! Traza con escala de color por altura: sin escala, igual que siempre; con ella, color de banda.
     void trailAltitudeScaleColorsTrail();
+    //! Escala global con excepciones, color del simbolo aparte del de la traza y tope del historial.
+    void defaultAltitudeScaleAndSymbolColor();
+    //! removeTargetsAndOwned: solo los ids dados, esten cargados o suspendidos en otra pantalla.
+    void removeTargetsAndOwnedOnlyTouchesGivenIds();
+    //! Las lineas CPA se rehacen al cerrar la carga, no con cada objetivo.
+    void proximityLinesAreRebuiltOnceAfterLoad();
     //! Rotulo fijado (salta declutter y presupuesto) y ocultar rotulos por clase.
     void pinnedLabelsSkipDeclutterAndKindHiding();
     //! Antiguedad por tipo: umbrales, señal, reloj inyectable y atenuado opt-in.
@@ -3089,6 +3095,203 @@ void TstMapWidget::trailAltitudeScaleColorsTrail()
     QVERIFY(!w.clearTargetTrailAltitudeScale(99999));
     QTest::qWait(80);
     QCOMPARE(w.grab().toImage(), normal);
+}
+
+// Con la escala global las trazas van por banda sin tocar cada objetivo; la vacia propia excluye a
+// uno. Cambiar el color del simbolo no cambia la traza.
+void TstMapWidget::defaultAltitudeScaleAndSymbolColor()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(400, 400);
+    w.setZoom(13);
+    w.setCenter(QGeoCoordinate(22.0, -79.97));
+    QCOMPARE(w.targetHistoryLimit(), 5000);
+    w.setTargetHistoryLimit(10000);
+    QCOMPARE(w.targetHistoryLimit(), 10000);
+
+    // Un "barco" a altura 0 (medida) y otro objetivo sin altura.
+    MapTarget t;
+    t.labelVisible = false;
+    t.color = QColor(255, 140, 0);
+    t.position = QGeoCoordinate(21.985, -79.97, 0.0);
+    const qint64 barco = w.addTarget(t);
+    t.position = QGeoCoordinate(21.985, -79.96);
+    const qint64 sinDato = w.addTarget(t);
+    for (int i = 1; i <= 10; ++i) {
+        QVERIFY(w.updateTarget(barco, QGeoCoordinate(21.985 + i * 0.003, -79.97, 0.0)));
+        QVERIFY(w.updateTarget(sinDato, QGeoCoordinate(21.985 + i * 0.003, -79.96)));
+    }
+    w.show();
+    const auto imagen = [&w] {
+        QTest::qWait(80);
+        return w.grab().toImage();
+    };
+    // Pixeles de un color a cada lado (el barco a la izquierda, el otro a la derecha).
+    const auto cuenta = [](const QImage &img, QRgb c, bool izquierda) {
+        int n = 0;
+        const int medio = img.width() / 2 + int(0.005 / 360.0 * 256 * (1 << 13));
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = izquierda ? 0 : medio; x < (izquierda ? medio : img.width()); ++x)
+                n += (img.pixel(x, y) & 0xffffff) == (c & 0xffffff);
+        return n;
+    };
+    const QRgb azul = qRgb(0, 0, 255);
+    const QImage normal = imagen();
+
+    AltitudeColorScale e;
+    e.bands = { { 0.0, 1000.0, QColor(0, 0, 255) } };
+    w.setDefaultTargetTrailAltitudeScale(e);
+    QCOMPARE(w.defaultTargetTrailAltitudeScale().bands.size(), 1);
+    const QImage global = imagen();
+    QVERIFY(cuenta(global, azul, true) > 50);                // altura 0: su banda
+    QCOMPARE(cuenta(global, azul, false), 0);                // NaN: color unico
+
+    QVERIFY(w.setTargetTrailAltitudeScale(barco, AltitudeColorScale()));   // excluido
+    QCOMPARE(imagen(), normal);
+    QVERIFY(w.clearTargetTrailAltitudeScale(barco));
+    QVERIFY(cuenta(imagen(), azul, true) > 50);
+
+    // La global sobrevive al cambio de pantalla.
+    TargetWithHistory x;
+    x.target = *w.target(barco);
+    x.history = w.targetHistory(barco);
+    w.setTargets({ x });
+    QVERIFY(cuenta(imagen(), azul, true) > 50);
+    w.clearDefaultTargetTrailAltitudeScale();
+    QVERIFY(w.defaultTargetTrailAltitudeScale().isEmpty());
+    const QImage sinEscala = imagen();
+    QCOMPARE(cuenta(sinEscala, azul, true), 0);
+
+    // Simbolo azul: solo cambia el simbolo (unos pocos pixeles, arriba); la traza, igual.
+    QVERIFY(w.setTargetColor(barco, QColor(0, 0, 255)));
+    const QImage simbolo = imagen();
+    QVERIFY(cuenta(simbolo, azul, true) > 5);
+    const QRect abajo(0, simbolo.height() / 2, simbolo.width(), simbolo.height() / 2);
+    QCOMPARE(simbolo.copy(abajo), sinEscala.copy(abajo));
+    // Un color de traza propio si la cambia.
+    QVERIFY(w.setTargetTrailColor(barco, QColor(0, 0, 255)));
+    QVERIFY(imagen().copy(abajo) != sinEscala.copy(abajo));
+    QVERIFY(!w.setTargetColor(99999, QColor(0, 0, 255)));
+}
+
+// Dos pantallas: borrar un objetivo de la oculta se lleva lo suyo y nada mas; luego, todos los de una.
+void TstMapWidget::removeTargetsAndOwnedOnlyTouchesGivenIds()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(800, 600);
+    const auto pantalla = [](qint64 base) {
+        QVector<TargetWithHistory> v;
+        for (int i = 0; i < 3; ++i) {
+            TargetWithHistory x;
+            x.target.id = base + i;
+            x.target.position = QGeoCoordinate(22.0 + i * 0.1, -80.0);
+            v.append(x);
+        }
+        return v;
+    };
+    const auto cuelga = [&w](qint64 dueno) {
+        MapFeature s;
+        s.kind = GeometryKind::Arc;
+        s.geometry = { QGeoCoordinate(0.0, 0.0) };
+        s.radiusMeters = 5000.0;
+        s.arcEndDeg = 90.0;
+        s.arcSector = true;
+        s.originTargetId = dueno;
+        return w.addFeature(s);
+    };
+    const auto anillos = [&w](qint64 dueno) {
+        RangeRings r;
+        r.targetId = dueno;
+        return w.addRangeRings(r);
+    };
+    w.setTargets(pantalla(10000));
+    const qint64 s0 = cuelga(10000), s1 = cuelga(10001);
+    const qint64 r0 = anillos(10000), r1 = anillos(10001);
+    BearingLine l;
+    l.fromTarget = 10001;
+    l.toTarget = 10000;
+    const qint64 b = w.addBearingLine(l);
+    w.setTargets(pantalla(20000));
+    const qint64 s2 = cuelga(20000);
+    w.setSelectedTarget(20000);
+
+    // 10000 no esta cargado: se van su sector (suspendido), sus anillos y la marcacion.
+    QCOMPARE(w.removeTargetsAndOwned({ 10000, 10000, -1 }), 3);
+    QVERIFY(!w.feature(s0).has_value());
+    QVERIFY(!w.rangeRings(r0).has_value());
+    QVERIFY(!w.bearingLine(b).has_value());
+    QVERIFY(w.feature(s1).has_value());
+    QVERIFY(w.rangeRings(r1).has_value());
+    QVERIFY(w.feature(s2).has_value());
+    QCOMPARE(w.targetCount(), 3);
+    QCOMPARE(w.removeTargetsAndOwned({ 10000 }), 0);         // repetirlo no hace nada
+    QCOMPARE(w.removeTargetsAndOwned({}), 0);
+
+    // Empezar de cero en la visible: sus tres objetivos y su sector; la oculta no se toca.
+    QCOMPARE(w.removeTargetsAndOwned({ 20000, 20001, 20002 }), 4);
+    QCOMPARE(w.targetCount(), 0);
+    QCOMPARE(w.selectedTarget(), qint64(-1));
+    QVERIFY(!w.feature(s2).has_value());
+    QVERIFY(w.feature(s1).has_value());
+
+    // Al volver a la primera, el sector del que sigue vivo esta sobre su objetivo.
+    w.setTargets(pantalla(10000));
+    QVERIFY(w.feature(s1).has_value());
+    QVERIFY(w.feature(s1)->geometry.first().distanceTo(w.target(10001)->position) < 1.0);
+}
+
+// La linea CPA de dos objetivos en alerta aparece aunque se cargaran en silencio, y sus alertas estan
+// al dia; el dibujo coincide con el de cargarlos uno a uno.
+void TstMapWidget::proximityLinesAreRebuiltOnceAfterLoad()
+{
+    const QDateTime t0 = QDateTime::fromMSecsSinceEpoch(1700000000000LL).toUTC();
+    QVector<TargetWithHistory> par;
+    for (int i = 0; i < 2; ++i) {
+        TargetWithHistory x;
+        x.target.id = 1 + i;
+        x.target.position = QGeoCoordinate(22.0, -80.0 + i * 0.02);
+        x.history.append({ x.target.position, t0 });
+        par.append(x);
+    }
+    const auto prepara = [](MapWidget &w) {
+        w.resize(500, 400);
+        w.setCenter(QGeoCoordinate(22.0, -79.99));
+        w.setZoom(12);
+        w.setProximityAlert(5000.0, 600.0);
+        w.show();
+    };
+    const auto imagen = [](MapWidget &w) {
+        QTest::qWait(80);
+        return w.grab().toImage();
+    };
+    MapWidget a(baseConfig(m_jsonPath)), b(baseConfig(m_jsonPath));
+    prepara(a);
+    prepara(b);
+    for (const TargetWithHistory &x : par)
+        a.addTarget(x.target, x.history);
+    const QImage unoAUno = imagen(a);
+
+    // Dentro de una carga exterior, con las velocidades reaplicadas, como lo hara la app.
+    b.beginTargetLoad();
+    b.setTargets(par);
+    for (const TargetWithHistory &x : par)
+        QVERIFY(b.setTargetVelocity(x.target.id, 0.0, 0.0));
+    b.endTargetLoad();
+    QCOMPARE(b.proximityAlerts().size(), 1);
+    QCOMPARE(imagen(b), unoAUno);
+    b.setProximityLinesVisible(false);
+    QVERIFY(imagen(b) != unoAUno);                            // y la linea estaba en la imagen
+
+    // addTargets suelto (sin carga abierta) tambien las deja puestas.
+    b.setProximityLinesVisible(true);
+    b.clearTargets();
+    b.addTargets(par);
+    QCOMPARE(imagen(b), unoAUno);
+    // Al borrarlos desaparecen.
+    QCOMPARE(b.removeTargetsAndOwned({ 1 }), 1);
+    QVERIFY(b.proximityAlerts().isEmpty());
 }
 
 // Dos "aeronaves" a 500 m en planta y 1000 m de altura: con perfil aereo la alerta de 800 m no

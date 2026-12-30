@@ -200,14 +200,13 @@ bool TargetModel::setLabelPinned(qint64 id, bool pinned)
     return true;
 }
 
-// Fija o quita la escala de color por altura de la traza: solo cambia el dibujo.
+// Fija o quita la escala de color por altura de la traza: solo cambia el dibujo. Una vacia se
+// guarda tal cual: es la forma de excluir a un objetivo de la escala global.
 bool TargetModel::setTrailAltitudeScale(qint64 id, std::optional<AltitudeColorScale> scale)
 {
     auto it = m_targets.find(id);
     if (it == m_targets.end())
         return false;
-    if (scale && scale->isEmpty())
-        scale.reset();
     it->target.trailAltitudeScale = std::move(scale);
     emitChanged();
     return true;
@@ -354,13 +353,38 @@ void TargetModel::setDefaultLabelHaloColor(const QColor &color)
     emitChanged();
 }
 
-// Cambia el color de un objetivo. false si el id no existe.
+// Cambia la escala global de color por altura y avisa para repintar.
+void TargetModel::setDefaultTrailAltitudeScale(const AltitudeColorScale &scale)
+{
+    if (scale.isEmpty() && m_defaultTrailScale.isEmpty())
+        return;
+    m_defaultTrailScale = scale;
+    emitChanged();
+}
+
+// Cambia el color del simbolo. La traza que seguia al simbolo se queda con el color de antes: el
+// color del objetivo y el de su traza son cosas distintas.
 bool TargetModel::setColor(qint64 id, const QColor &color)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end() || !color.isValid())
+        return false;
+    if (it->target.color == color)
+        return true;
+    if (!it->target.trailColor)
+        it->target.trailColor = it->target.color;
+    it->target.color = color;
+    emitChanged();
+    return true;
+}
+
+// Fija el color propio de la traza, o lo quita con uno invalido (vuelve a seguir al simbolo).
+bool TargetModel::setTrailColor(qint64 id, const QColor &color)
 {
     auto it = m_targets.find(id);
     if (it == m_targets.end())
         return false;
-    it->target.color = color;
+    it->target.trailColor = color.isValid() ? std::optional<QColor>(color) : std::nullopt;
     emitChanged();
     return true;
 }

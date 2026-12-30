@@ -23,6 +23,12 @@ namespace {
 constexpr int kAlfaTrazaUnica = 140;        // alfa del color unico: la traza no tapa el mapa
 constexpr double kAnchoTraza = 1.5;         // grosor en pixeles
 constexpr double kDecimacionTrazaPx = 2.0;  // se saltan puntos a menos de esto del anterior
+
+// Color de la traza y del recorrido: el propio o, si no se fijo, el del simbolo.
+QColor trailColorOf(const MapTarget &t)
+{
+    return t.trailColor.value_or(t.color);
+}
 } // namespace
 
 TargetLayer::TargetLayer(QCustomPlot *parent, TargetModel *model)
@@ -439,7 +445,7 @@ void TargetLayer::drawHistory(QPainter *painter, const TargetModel::Entry &e) co
         halo.setJoinStyle(Qt::RoundJoin);
         painter->setPen(halo);
         painter->drawPolyline(linea);
-        QPen pen(e.target.color, 2.0);
+        QPen pen(trailColorOf(e.target), 2.0);
         pen.setJoinStyle(Qt::RoundJoin);
         painter->setPen(pen);
         painter->drawPolyline(linea);
@@ -451,7 +457,7 @@ void TargetLayer::drawHistory(QPainter *painter, const TargetModel::Entry &e) co
     const QRectF cuadro(po.x() - 5.0, po.y() - 5.0, 10.0, 10.0);
     painter->setPen(QPen(Qt::white, 4.0));
     painter->drawRect(cuadro);
-    painter->setPen(QPen(e.target.color.darker(130), 2.0));
+    painter->setPen(QPen(trailColorOf(e.target).darker(130), 2.0));
     painter->drawRect(cuadro);
     const QString txt = tr("origen %1").arg(
         QDateTime::fromMSecsSinceEpoch(o.msecs).toString(QStringLiteral("HH:mm:ss")));
@@ -491,8 +497,9 @@ QVector<TargetLayer::TrailRun> TargetLayer::altitudeRuns(const QVector<QGeoCoord
 void TargetLayer::drawTrailByAltitude(QPainter *painter, const TargetModel::Entry &e) const
 {
     const MapTarget &t = e.target;
-    const QVector<TrailRun> tramos = altitudeRuns(e.trail, *t.trailAltitudeScale);
-    QColor colorUnico = t.color;
+    const AltitudeColorScale &escala = m_model->effectiveTrailAltitudeScale(t);
+    const QVector<TrailRun> tramos = altitudeRuns(e.trail, escala);
+    QColor colorUnico = trailColorOf(t);
     colorUnico.setAlpha(kAlfaTrazaUnica);
     painter->setBrush(Qt::NoBrush);
     painter->setRenderHint(QPainter::Antialiasing, false);
@@ -508,7 +515,7 @@ void TargetLayer::drawTrailByAltitude(QPainter *painter, const TargetModel::Entr
         }
         if (linea.size() < 2)
             continue;
-        QPen pen(tramo.band >= 0 ? t.trailAltitudeScale->bands.at(tramo.band).color : colorUnico);
+        QPen pen(tramo.band >= 0 ? escala.bands.at(tramo.band).color : colorUnico);
         pen.setWidthF(kAnchoTraza);
         painter->setPen(pen);
         painter->drawPolyline(linea);
@@ -538,8 +545,8 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
     }
 
     // --- Traza -------------------------------------------------------------
-    if (drawTrail && t.trailVisible && e.trail.size() >= 2 && t.trailAltitudeScale
-        && !t.trailAltitudeScale->isEmpty()) {
+    if (drawTrail && t.trailVisible && e.trail.size() >= 2
+        && !m_model->effectiveTrailAltitudeScale(t).isEmpty()) {
         drawTrailByAltitude(painter, e);
     } else if (drawTrail && t.trailVisible && e.trail.size() >= 2) {
         // Decimacion: se saltan los puntos que caen a menos de 2 px del ultimo
@@ -558,7 +565,7 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
             }
         }
         if (linea.size() >= 2) {
-            QColor colorTraza = t.color;
+            QColor colorTraza = trailColorOf(t);
             colorTraza.setAlpha(kAlfaTrazaUnica);
             QPen pen(colorTraza);
             pen.setWidthF(kAnchoTraza);

@@ -41,7 +41,9 @@ traza ni su historial).
 | `label`, `labelContent` | Texto del rótulo (plano o por segmentos con color) | `labelContent` manda sobre `label` si tiene líneas. |
 | `kind` | Clase que da la app | La usa el filtro (`TargetFilter::kinds`) y el símbolo. |
 | `attributes` | Datos libres de la app | Para quitar uno: `removeTargetAttribute`, no un `QVariant()` inválido. |
-| `color` | Símbolo y traza | |
+| `color` | Símbolo (y traza, si no hay `trailColor`) | `setTargetColor` cambia solo el símbolo. |
+| `trailColor` | Color **propio** de la traza (`std::optional<QColor>`) | Sin fijar = el de `color`. |
+| `trailAltitudeScale` | Escala **propia** de color por altura (`std::optional`) | Sin fijar = la global (`setDefaultTargetTrailAltitudeScale`); vacía = un solo color. |
 | `labelVisible`, `trailVisible` | Mostrar rótulo / traza de este objetivo | |
 | `labelOffsetPx`, `labelOffsetSet` | Desplazamiento **propio** del formulario | Si el operador lo arrastró, está aquí: por eso hay que leerlo de `targets()` y no de lo que se dio al crear. `targetLabelMoved` avisa de cada arrastre. |
 | `visible` | `false` = oculto sin borrarlo | **Nuevo.** Viaja con el objetivo: si la app da de alta un `MapTarget` nuevo, vale lo que traiga. |
@@ -67,6 +69,7 @@ traza ni su historial).
 | Velocidad y rumbo **dados por la app** (`setTargetVelocity`) | `clearTargets()` los olvida | Volver a llamar a `setTargetVelocity(id, m/s, rumbo)` tras dar de alta cada objetivo que los tuviera. Si no, la librería los estima por el historial. |
 | El objetivo **resaltado** | Un objetivo que no está no puede estar marcado | Si quiere uno resaltado, `setSelectedTarget(id)` al terminar la carga. |
 | El formulario **agarrado** | Igual | Nada: se suelta. |
+| Velocidad vertical dada por la app (`setTargetVerticalSpeed`) | Igual que la velocidad | Volver a darla, **dentro** de la carga. |
 | La traza dibujada | Es una vista del historial | Nada: se reconstruye sola desde el historial entregado. |
 
 ## 3. Lo que NO hay que entregar: lo que la librería conserva
@@ -79,7 +82,7 @@ distinto, se fija al cambiar):
   nuevos y los reconstruidos en el cambio de pantalla nacen legibles sin guardar el halo en cada
   `MapTarget`), `setTargetLabelSelectionColor`, `setTargetLabelDragButton`, `setTargetTrailLength` (la global),
   `setTargetDetailBudget`, `setTargetClustering`, `setTargetSymbolProvider`,
-  `setTargetHistoryLimit`, `setTargetHistoryMinDistance`.
+  `setTargetHistoryLimit`, `setTargetHistoryMinDistance`, `setDefaultTargetTrailAltitudeScale`.
 - **El filtro** (`setTargetFilter`): se mantiene y se reevalúa con cada objetivo que entra.
 - **Las zonas vigiladas** (`watchZone`) y la **configuración de alertas** (`setProximityAlert`):
   se mantienen; sus estados internos se recalculan con la carga.
@@ -139,6 +142,18 @@ Si el objetivo no tiene historial: `mapa->addTarget(objetivo, hora)` (la firma d
 - **Alertas de la pantalla oculta:** no saltan, porque sus objetivos no están en la librería (decisión
   aceptada). Si hiciera falta, las calcula la app.
 
+### Objetivos eliminados y empezar de cero
+
+Un objetivo eliminado mientras su pantalla estaba oculta deja su sector suspendido y sus anillos. La librería no puede
+saberlo (para ella, uno eliminado y uno de otra pantalla son iguales): se lo dice la app con sus ids.
+
+```cpp
+mapa->removeTargetsAndOwned({id});              // eliminado con su pantalla oculta
+mapa->removeTargetsAndOwned(idsDeLaPantalla);   // empezar de cero en UNA pantalla
+```
+
+No use `clearTargets()` para vaciar una sola pantalla: se lleva también los sectores suspendidos de las demás.
+
 ## 5. Los cambios de objetivo por objetivo, durante el uso
 
 Con la pantalla visible, estas llamadas cambian **un** objetivo (y sus valores viajan en el
@@ -167,8 +182,8 @@ almacén de la app.
 - **Las alertas de zona y proximidad de una pantalla oculta no saltan.**
 - **Memoria:** un punto de historial son 32 bytes (con la altura, desde la §199 de la bitácora); 1000 objetivos con 5000 puntos son unos 160 MB en
   la librería **más** la copia del almacén de la app (cifras estimadas, no medidas).
-- El coste de cargar 1000 objetivos con 150 entidades se estimó despreciable, **sin medirlo**. Si se
-  nota lento el cambio, hay que medirlo.
+- **Coste medido** (Qt 5.14.2 en Linux, orientativo): 1000 objetivos de 5000 puntos con 150 sectores, unos 150 ms;
+  con 3591 alertas CPA, unos 230 ms (bitácora §200). En MinGW está por medir.
 
 ## 7. Lista de comprobación antes de cambiar de pantalla
 
@@ -177,7 +192,8 @@ almacén de la app.
 3. ¿La foto del paso B se hizo con `targets()` justo antes (formulario arrastrado, `visible`,
    `trailLength`, halo)?
 4. ¿Se vuelve a dar `setTargetVelocity` a quien tenía velocidad de la app?
-5. ¿Se ha subido `setTargetHistoryLimit` si algún historial pasa de 5000 puntos?
+5. ¿Tiene `setTargetHistoryLimit` margen sobre el historial más largo? Con 5000 puntos y tope 5000, el siguiente dato lo
+   aclara a la mitad (`targetHistoryLimit()` dice el tope actual).
 6. ¿Todo va entre `beginTargetLoad` y `endTargetLoad`, y se usa `clearTargets(true)`?
 
 Documentación relacionada: bitácora §188 (cambio de pantalla), §189 (clic, resaltado y rótulos),

@@ -7964,3 +7964,42 @@ altura; al quitarla, la imagen vuelve a ser idéntica.
 cambio de pantalla de ida y vuelta (`setTargets` con el historial). `--comprobar` cuenta en la imagen los píxeles de
 los colores de banda: ninguno sin escala ni con la de fuera de rango, todas las bandas que recorre el avión con la de
 aviación, y siguen tras el cambio de pantalla. Entra en `probar_instalacion.sh`.
+
+## 200. Cambio de pantalla: escala de altura global, color del símbolo, borrado por ids y líneas CPA
+
+**De dónde sale.** La propuesta del equipo de la app del 30-12-2026 (ocho puntos), nuestra respuesta
+(`docs/Respuesta_propuesta_cambio_30122026.txt`) y sus contestaciones del mismo día. Aquí van los puntos 2, 3, 4, 6, 7 y
+lo que descubrió la medición del 5; el 8 (traza por puntos y minutos) va aparte.
+
+**Qué se hizo.**
+1. **Escala de altura global:** `setDefaultTargetTrailAltitudeScale / clearDefaultTargetTrailAltitudeScale /
+   defaultTargetTrailAltitudeScale`, con el patrón del halo por defecto. La del objetivo manda; una propia **vacía** es
+   «un solo color aunque haya global». Eso cambia un detalle de §199: `setTargetTrailAltitudeScale(id, vacía)` ya no
+   equivale a quitarla (para eso está `clearTargetTrailAltitudeScale`). Sin global se ve igual que antes.
+2. **Altura 0 no es NaN:** 0 es un valor medido (un barco) y toma la banda que lo contenga; NaN es «la fuente no pudo
+   medir» y va con el color único. Ya era así; ahora hay prueba.
+3. **`targetHistoryLimit()`**, que faltaba. Con el tope justo (5000 puntos cargados y tope 5000), el siguiente dato
+   aclara el historial a 2501: conviene subirlo con margen antes de cargar.
+4. **`setTargetColor`** cambia solo el símbolo. Símbolo y traza compartían `MapTarget::color`, así que se añade
+   `MapTarget::trailColor` (opcional; sin fijar, la traza sigue a `color`, como siempre). `setTargetColor` fija ahí el
+   color anterior si no había uno propio, y `setTargetTrailColor` lo cambia a propósito. Viaja en el `MapTarget`.
+5. **`removeTargetsAndOwned(ids)`** borra objetivos y lo que cuelga de ellos (sectores y círculos, aunque estén
+   suspendidos; anillos; marcaciones), estén o no cargados. Sustituye a las dos funciones pedidas: una purga de
+   «huérfanos» no distingue un objetivo eliminado de uno que está en otra pantalla, y habría borrado los sectores de las
+   demás. Sin paso de deshacer: deshacer devolvería sectores sin objetivo.
+6. **Líneas CPA, una vez por carga.** Se rehacían con cada objetivo (objetivos × alertas). Ahora, con una carga o un
+   lote abiertos, se anotan como pendientes y se rehacen al cerrar.
+
+**Medición** (Qt 5.14.2, Linux/GCC, Release; orientativa, en MinGW la repite el equipo). `setTargets` con 1000 objetivos
+de 5000 puntos, 150 sectores con anillos y 20 zonas vigiladas:
+
+| Alertas CPA | Antes | Ahora | Reaplicar velocidades dentro de la carga |
+|---|---|---|---|
+| 306 | 335 ms | 202 ms | 258 → 104 ms |
+| 3591 | 1345 ms | 232 ms | 2207 → 144 ms |
+
+Solo los objetivos cuestan 109 ms, y 1000 sectores por pantalla no lo cambian: `sincronizaDuenos` no necesita optimizarse.
+
+**Pruebas.** `tst_targetmodel`: escala efectiva, color de traza conservado, 0 frente a NaN en el historial.
+`tst_mapwidget`: escala global y excepción píxel a píxel, borrado por ids con dos pantallas, y líneas CPA idénticas
+cargando uno a uno o en silencio.

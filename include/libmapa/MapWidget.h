@@ -701,6 +701,19 @@ public:
     //! de dueno) se quitan con el.
     bool removeTarget(qint64 id);
     /*!
+     * \brief Borra unos objetivos y TODO lo que cuelga de ellos, esten o no cargados.
+     *
+     * De cada id: el objetivo con su traza e historial, sus circulos y sectores con dueno
+     * (MapFeature::originTargetId, tambien los SUSPENDIDOS por un cambio de pantalla), sus anillos y
+     * las marcaciones que salen de el o llegan a el. Los demas ids no se tocan. Sirve para un
+     * objetivo eliminado mientras su pantalla estaba oculta (un id) y para empezar de cero en
+     * una pantalla (todos los suyos). No emite salidas de zona ni fin de alertas de proximidad,
+     * como \ref removeTarget, y no deja paso de deshacer.
+     *
+     * \return cuantos elementos se borraron en total (objetivos, entidades, anillos y marcaciones).
+     */
+    int removeTargetsAndOwned(const QVector<qint64> &ids);
+    /*!
      * \brief Quita todos los objetivos (y el resaltado, si lo habia).
      *
      * Con \a keepOwnedFeatures false (por defecto, como siempre) los circulos y
@@ -772,6 +785,13 @@ public:
     //! no existe).
     TargetTrackPoint targetOrigin(qint64 id) const;
     void setTargetHistoryLimit(int maxPoints);
+    /*!
+     * \brief Tope actual de puntos del historial por objetivo (5000 por defecto).
+     *
+     * Conviene que quede con margen sobre los historiales que se cargan: al pasarlo se aclaran los
+     * puntos intermedios y el historial baja a la mitad.
+     */
+    int targetHistoryLimit() const;
     void setTargetHistoryMinDistance(double meters);
     //! El objetivo seleccionado dibuja todo su historial desde el origen
     //! (activo por defecto).
@@ -955,12 +975,36 @@ public:
      * \brief Da a la traza de un objetivo un color por ALTURA (ver MapTarget::trailAltitudeScale).
      *
      * Necesita que la app de la altura en las posiciones (\c QGeoCoordinate::altitude, metros) en
-     * addTarget / updateTarget o en el historial. Una escala vacia equivale a quitarla. Solo cambia
-     * el dibujo: el historial, las zonas y las alertas no. false si el objetivo no existe.
+     * addTarget / updateTarget o en el historial. Manda sobre la global
+     * (\ref setDefaultTargetTrailAltitudeScale); una escala VACIA deja a este objetivo con un solo color.
+     * Solo cambia el dibujo: el historial, las zonas y las alertas no. false si el objetivo no existe.
      */
     bool setTargetTrailAltitudeScale(qint64 id, const AltitudeColorScale &scale);
-    //! Quita la escala: la traza vuelve a su color unico.
+    //! Quita la escala propia: vuelve a valer la global (o el color unico si no hay global).
     bool clearTargetTrailAltitudeScale(qint64 id);
+    /*!
+     * \brief Escala de color por altura de TODOS los objetivos que no fijaron la suya.
+     *
+     * Se fija una vez y sobrevive al cambio de pantalla: no hay que repetirla en cada MapTarget.
+     * Una escala vacia equivale a \ref clearDefaultTargetTrailAltitudeScale.
+     */
+    void setDefaultTargetTrailAltitudeScale(const AltitudeColorScale &scale);
+    //! Quita la escala global: sin escala propia, la traza es de un solo color.
+    void clearDefaultTargetTrailAltitudeScale();
+    //! Escala global actual (vacia = ninguna).
+    AltitudeColorScale defaultTargetTrailAltitudeScale() const;
+    /*!
+     * \brief Cambia el color del SIMBOLO de un objetivo (MapTarget::color), y solo ese.
+     *
+     * La traza conserva el color que tenia: si iba con el del simbolo, queda fijado como propio
+     * (MapTarget::trailColor). No toca posicion, historial, zonas ni alertas. Con iconos de la app
+     * (\ref setTargetSymbolProvider), el proveedor debe leer MapTarget::color. false si el objetivo
+     * no existe o el color no es valido.
+     */
+    bool setTargetColor(qint64 id, const QColor &color);
+    //! Color propio de la traza y del recorrido; invalido = vuelve a seguir al del simbolo. false
+    //! si el objetivo no existe.
+    bool setTargetTrailColor(qint64 id, const QColor &color);
     //! ¿Tiene el rotulo fijado? (false si no existe).
     bool isTargetLabelPinned(qint64 id) const;
     /*!

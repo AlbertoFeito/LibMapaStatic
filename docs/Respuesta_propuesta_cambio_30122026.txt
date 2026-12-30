@@ -1,0 +1,122 @@
+Emitido: 30-12-2026 08:13 (hora de Cuba)
+
+RESPUESTA A LA PROPUESTA DE MEJORAS PARA EL CAMBIO DE PANTALLA (30/12/2026)
+===========================================================================
+Contrastada con el código de main (hasta el PR #63) y con pruebas en Qt 5.14.2.
+
+## Resumen
+
+  1. Ids segmentados por pantalla .... Ya se puede: el id lo pone la app.
+  2. purgeOrphanOwnedFeatures() ...... NO como está: borra sectores vivos de otras
+                                       pantallas. Hay alternativa.
+  3. clearTargetsAll() ............... Casi igual a clearTargets(); también afecta a las
+                                       otras pantallas. Misma alternativa que el 2.
+  4. Escala de altura global ......... Sí. Cambio pequeño.
+  5. Medición en Qt 5.14.2 ........... Hecha en Linux. Hay un punto que optimizar.
+  6. Tope del historial .............. El "set" ya existe; falta el "get".
+  7. Cambiar el color ................ Sí. Cambio muy pequeño.
+  8. Traza por puntos y minutos ...... Sí. Es el trabajo grande; faltan decisiones.
+
+## 1. Ids por pantalla
+  - La librería respeta cualquier id >= 0 que ponga la app en MapTarget::id.
+  - Una pantalla oculta recibe objetivos nuevos que la librería todavía no conoce. Por
+    eso el id tiene que nacer en el almacén de la app, no en la librería.
+  - No mezclar con id = -1: el automático sigue al id más alto usado. Comprobado: tras
+    dar de alta el 30005 y después el 10001, el automático fue el 30007, que cae en el
+    segmento de otra pantalla.
+  - 10.000 ids por pantalla pueden agotarse si hay mucha rotación. Al ser qint64 se
+    puede usar, por ejemplo: pantalla * 1.000.000.000 + n.
+
+## 2. purgeOrphanOwnedFeatures()
+  - Tras setTargets(pantalla 2, true), los sectores de las pantallas 1, 3 y 4 tampoco
+    tienen objetivo en el modelo. La librería no puede distinguir "eliminado" de "está
+    en otra pantalla". Llamada en cada cambio, la purga los borraría todos.
+  - Comprobado: el sector vivo de la pantalla 1 sale como huérfano estando en la 2.
+  - La misma precaución vale para hacerlo desde la app con features() + removeFeature():
+    hay que comparar con el almacén de las cuatro pantallas, no con targets().
+
+## 3. clearTargetsAll()
+  - clearTargets() no borra "todo lo demás": quita los objetivos y los sectores y
+    círculos con dueño. NO quita anillos, marcaciones ni zonas.
+  - Se lleva los sectores suspendidos de TODAS las pantallas, no solo los de la visible.
+
+  ALTERNATIVA PARA 2 Y 3: una sola función a la que la app le da los ids.
+
+      int removeTargetsAndOwned(const QVector<qint64> &ids);
+
+  Borraría objetivo, traza, historial, sectores, círculos, anillos y marcaciones de esos
+  ids, estén o no cargados. Sirve para:
+    - un objetivo eliminado mientras su pantalla estaba oculta (un id);
+    - "empezar de cero" en una pantalla (todos los ids de esa pantalla).
+  Hoy removeTarget(id) no hace nada si el objetivo no está cargado.
+
+## 4. Escala de color por altura global
+  - De acuerdo: ajuste global, y MapTarget::trailAltitudeScale como excepción.
+  - Una escala propia VACÍA significará "este objetivo, color único".
+  - Barcos: deben ir SIN altura (coordenada sin tercer valor). Con altura 0 tomarían el
+    color de la banda que contenga el 0.
+
+## 5. Medición de setTargets
+  Qt 5.14.2 en LINUX con GCC, compilación Release. NO es MinGW: las cifras son
+  orientativas y hay que repetirlas en su PC.
+  1000 objetivos con 5000 puntos cada uno. El redibujo del mapa va aparte.
+
+    Caso                                          setTargets   Redibujo
+    Solo objetivos                                   109 ms      28 ms
+    1000 sectores por pantalla                       109 ms      64 ms
+    150 sectores (con sus anillos)                   120 ms      81 ms
+    150 sectores + 20 zonas vigiladas                152 ms     118 ms
+    Lo anterior + CPA, 306 alertas                   335 ms     137 ms
+    Lo anterior + CPA, 3591 alertas                 1345 ms     175 ms
+    Igual, con las líneas CPA apagadas               228 ms     112 ms
+
+  - Los sectores con dueño casi no cuestan.
+  - Con muchas alertas, el coste está en las líneas CPA: se rehacen con cada objetivo.
+    Se van a rehacer una sola vez al cerrar la carga.
+  - Reaplicar 1000 velocidades con 3591 alertas cuesta otros 2,2 s por el mismo motivo.
+
+## 6. Tope del historial
+  - setTargetHistoryLimit(int) ya está en MapWidget. Se añade targetHistoryLimit().
+  - ATENCIÓN: con 5000 puntos están justo en el tope. Al llegar el siguiente, el
+    historial se aclara y baja a 2501 puntos (comprobado). Recomendado: subir el tope,
+    por ejemplo a 10.000, antes de cargar.
+
+## 7. Color del objetivo
+  - Se añade setTargetColor(id, color). No toca posición, traza ni historial.
+  - Cambia el símbolo por defecto y la traza. Si la app dibuja iconos propios, tiene que
+    leer MapTarget::color al crearlos.
+
+## 8. Traza por puntos y minutos
+  - Viable por objetivo. La traza dibujada hoy no guarda la hora: hay que añadirla.
+  - Con más de 400 objetivos visibles no se dibuja ninguna traza por defecto
+    (se cambia con setTargetDetailBudget).
+  - Si el historial se aclara (punto 6), se pierden puntos intermedios de la traza
+    rehecha desde él.
+
+## Dos avisos para la secuencia del cambio de pantalla
+  - También hay que reaplicar setTargetVerticalSpeed, no solo setTargetVelocity.
+  - Hacerlo DENTRO de la carga silenciosa; si no, pueden saltar alertas de proximidad:
+
+      mapa->beginTargetLoad();
+      mapa->setTargets(lista, true);
+      // setTargetVelocity / setTargetVerticalSpeed de cada objetivo
+      mapa->endTargetLoad();
+      mapa->setSelectedTarget(id);
+
+## Preguntas
+  1. ¿Les vale removeTargetsAndOwned(ids) en lugar de las funciones de los puntos 2 y 3?
+     RESPUESTA: ____________________________
+  2. ¿El minuto se marca en el instante exacto (12:34:00, interpolado entre dos
+     posiciones) o en la primera actualización de ese minuto? Proponemos el exacto.
+     RESPUESTA: ____________________________
+  3. Al cambiar de hora, ¿basta "00" o prefieren "13:00"? ¿Hora local o UTC?
+     RESPUESTA: ____________________________
+  4. ¿Los objetivos con puntos o minutos se dibujan siempre, aunque haya más de 400
+     visibles? Proponemos que sí.
+     RESPUESTA: ____________________________
+  5. El color del punto 7, ¿cambia también la traza o solo el símbolo?
+     RESPUESTA: ____________________________
+
+## Orden de trabajo
+  Primero 4, 6, 7 y la optimización de las líneas CPA (no dependen de las respuestas).
+  Después 2 y 3. Al final, el 8.

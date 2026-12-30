@@ -191,7 +191,16 @@ struct MapTarget
     //! dominio sin que la libreria conozca su semantica.
     QVariantMap attributes;
 
-    QColor color = QColor(0xff, 0x8f, 0x00);   //!< Simbolo y traza.
+    QColor color = QColor(0xff, 0x8f, 0x00);   //!< Simbolo (y traza, si no hay \a trailColor).
+    /*!
+     * \brief Color PROPIO de la traza y del recorrido de este objetivo.
+     *
+     * Sin fijar (por defecto), la traza usa \a color, como siempre. Fijado, el color del simbolo
+     * y el de la traza son independientes. La escala por altura manda sobre los dos. Lo fija solo
+     * \ref MapWidget::setTargetColor (para que cambiar el simbolo no cambie la traza) o la app
+     * con \ref MapWidget::setTargetTrailColor.
+     */
+    std::optional<QColor> trailColor;
     bool labelVisible = true;
     bool trailVisible = true;
 
@@ -237,11 +246,13 @@ struct MapTarget
     /*!
      * \brief Escala de color por ALTURA de la traza de este objetivo.
      *
-     * Sin fijar (por defecto) o vacia, la traza es de un solo color, como siempre (\a color con
-     * alfa 140). Fijada, cada tramo entre dos posiciones toma el color de la banda de su altura
+     * Sin fijar (por defecto), vale la global (\ref MapWidget::setDefaultTargetTrailAltitudeScale; al
+     * principio, ninguna). VACIA = este objetivo va con un solo color (alfa 140) aunque haya
+     * global. Fijada, cada tramo entre dos posiciones toma el color de la banda de su altura
      * MEDIA (\c QGeoCoordinate::altitude, metros), y los tramos seguidos de la misma banda salen en
      * una sola linea. Un tramo sin altura en alguno de sus extremos, o fuera de toda banda, cae al
-     * color unico. Ver \ref MapWidget::setTargetTrailAltitudeScale.
+     * color unico. Altura 0 es un valor medido (su banda es la que contenga el 0); NaN es "sin
+     * dato" y no tiene banda. Ver \ref MapWidget::setTargetTrailAltitudeScale.
      */
     std::optional<AltitudeColorScale> trailAltitudeScale;
 

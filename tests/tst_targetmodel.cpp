@@ -14,6 +14,7 @@ class TstTargetModel : public QObject
 private slots:
     void altitudeScaleBands();
     void altitudeRunsGroupContiguousBands();
+    void symbolColorKeepsTrailColorAndZeroAltitude();
     void historyAndRebuiltTrailKeepAltitude();
     void assignsIdAndOpensTrail();
     void updateStreamsPositionsIntoTrail();
@@ -670,14 +671,50 @@ void TstTargetModel::historyAndRebuiltTrailKeepAltitude()
     QCOMPARE(m.trail(id2).size(), 4);
     QCOMPARE(m.trail(id2).at(1).altitude(), 200.0);
 
-    // Escala: vacia equivale a quitarla.
+    // Escala propia: vacia = un solo color aunque haya global; sin fijar = la global.
     AltitudeColorScale e;
+    AltitudeColorScale global;
+    global.bands = { { 0.0, 500.0, Qt::blue } };
+    m.setDefaultTrailAltitudeScale(global);
+    QCOMPARE(m.effectiveTrailAltitudeScale(*m.target(id2)).bands.size(), 1);
     QVERIFY(m.setTrailAltitudeScale(id2, e));
-    QVERIFY(!m.target(id2)->trailAltitudeScale.has_value());
+    QVERIFY(m.effectiveTrailAltitudeScale(*m.target(id2)).isEmpty());
+    QVERIFY(m.setTrailAltitudeScale(id2, std::nullopt));
+    QCOMPARE(m.effectiveTrailAltitudeScale(*m.target(id2)).colorFor(0.0), QColor(Qt::blue));
+    // Altura 0 es un dato; NaN no lo es.
+    QVERIFY(!m.effectiveTrailAltitudeScale(*m.target(id2)).colorFor(qQNaN()).isValid());
     e.bands = { { 0.0, 1000.0, Qt::green } };
     QVERIFY(m.setTrailAltitudeScale(id2, e));
     QCOMPARE(m.target(id2)->trailAltitudeScale->bands.size(), 1);
     QVERIFY(!m.setTrailAltitudeScale(99999, e));
+}
+
+// setColor cambia el simbolo y la traza conserva el color de antes; el historial distingue la altura
+// 0 (medida) de NaN (sin dato).
+void TstTargetModel::symbolColorKeepsTrailColorAndZeroAltitude()
+{
+    TargetModel m;
+    MapTarget t;
+    t.position = QGeoCoordinate(22.0, -80.0, 0.0);
+    t.color = Qt::red;
+    const qint64 id = m.upsert(t);
+    QVERIFY(m.setColor(id, Qt::green));
+    QCOMPARE(m.target(id)->color, QColor(Qt::green));
+    QCOMPARE(*m.target(id)->trailColor, QColor(Qt::red));
+    QVERIFY(m.setColor(id, Qt::blue));                       // la traza sigue con el primero
+    QCOMPARE(*m.target(id)->trailColor, QColor(Qt::red));
+    QVERIFY(m.setTrailColor(id, QColor()));                  // vuelve a seguir al simbolo
+    QVERIFY(!m.target(id)->trailColor.has_value());
+    QVERIFY(!m.setColor(id, QColor()));
+    QVERIFY(!m.setColor(99999, Qt::red));
+    QVERIFY(!m.setTrailColor(99999, Qt::red));
+
+    QVERIFY(m.update(id, QGeoCoordinate(22.1, -80.0)));
+    const auto h = m.history(id);
+    QCOMPARE(h.size(), 2);
+    QCOMPARE(h.at(0).position.type(), QGeoCoordinate::Coordinate3D);
+    QCOMPARE(h.at(0).position.altitude(), 0.0);
+    QCOMPARE(h.at(1).position.type(), QGeoCoordinate::Coordinate2D);
 }
 
 QTEST_MAIN(TstTargetModel)
