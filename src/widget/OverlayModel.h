@@ -183,6 +183,14 @@ public:
     //! Ids de los circulos y sectores que tienen dueno (MapFeature::originTargetId o
     //! originFeatureId): los que hay que mantener sobre su dueno.
     QVector<qint64> ownedFeatureIds() const;
+    /*!
+     * \brief Quita los circulos y sectores cuyo dueno es alguno de estos objetivos, tambien los
+     *        suspendidos. Devuelve cuantas entidades quito.
+     *
+     * Un solo aviso de cambio y sin paso de deshacer: es limpieza de la app, no una edicion, y
+     * deshacerla devolveria sectores sin objetivo.
+     */
+    int removeOwnedByTargets(const QSet<qint64> &targetIds);
     //! Lleva el centro de un circulo o sector a \a center sin apilar un paso de deshacer (es
     //! seguir a su dueno, no una edicion). false si no existe o no es redondo.
     bool moveCenter(qint64 id, const QGeoCoordinate &center);

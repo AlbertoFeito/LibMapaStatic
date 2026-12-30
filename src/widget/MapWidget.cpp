@@ -180,6 +180,10 @@ public:
     //! Cargas de objetivos abiertas (beginTargetLoad): con alguna, las alertas de
     //! zona y de proximidad actualizan su estado pero no se emiten.
     int cargasAbiertas = 0;
+    //! Altas en lote en curso (addTargets): las lineas CPA se rehacen al acabar.
+    int lotesDeLineas = 0;
+    //! Quedo por rehacer el dibujo de las lineas CPA (ver refreshProximityLines).
+    bool lineasPendientes = false;
     //! Caja de los rotulos que no son de una entidad (setLabelBoxStyle).
     LabelBoxStyle cajaRotulos;
     //! Zonas vigiladas cuya entidad esta suspendida (sector de un objetivo que no
@@ -436,6 +440,13 @@ public:
     {
         if (!view || !view->targetLayer())
             return;
+        // En una carga se rehacen UNA vez, al cerrarla: hacerlo con cada objetivo cuesta
+        // (objetivos x alertas) y era casi todo el tiempo de un cambio de pantalla denso.
+        if (cargasAbiertas > 0 || lotesDeLineas > 0) {
+            lineasPendientes = true;
+            return;
+        }
+        lineasPendientes = false;
         QVector<TargetLayer::ProximityLine> lineas;
         if (proximityLines) {
             for (const ProximityMonitor::Transition &a : proximity.alerts())
@@ -2115,6 +2126,7 @@ QVector<qint64> MapWidget::addTargets(const QVector<TargetWithHistory> &targets)
         ids.append(id);
     }
     m->endBatch();
+    ++d->lotesDeLineas;
     for (int i = 0; i < ids.size(); ++i) {
         const qint64 id = ids.at(i);
         if (id < 0)
@@ -2124,6 +2136,9 @@ QVector<qint64> MapWidget::addTargets(const QVector<TargetWithHistory> &targets)
         d->syncFiltro(id);
         d->syncEdadYAvisa(id);
     }
+    --d->lotesDeLineas;
+    if (d->lineasPendientes)
+        d->refreshProximityLines();
     return ids;
 }
 
@@ -2144,11 +2159,14 @@ void MapWidget::beginTargetLoad()
     ++d->cargasAbiertas;
 }
 
-// Cierra una carga de objetivos; con la ultima, las alertas vuelven a emitirse.
+// Cierra una carga de objetivos; con la ultima, las alertas vuelven a emitirse y se rehacen las
+// lineas CPA que quedaron pendientes.
 void MapWidget::endTargetLoad()
 {
     if (d->cargasAbiertas > 0)
         --d->cargasAbiertas;
+    if (d->cargasAbiertas == 0 && d->lineasPendientes)
+        d->refreshProximityLines();
 }
 
 // Dice si hay una carga de objetivos abierta.
@@ -2275,16 +2293,47 @@ bool MapWidget::setTargetLabelPinned(qint64 id, bool pinned)
     return d->view && d->view->targetModel()->setLabelPinned(id, pinned);
 }
 
-// Escala de color por altura de la traza de un objetivo (vacia = quitarla).
+// Escala de color por altura de la traza de un objetivo (vacia = un solo color).
 bool MapWidget::setTargetTrailAltitudeScale(qint64 id, const AltitudeColorScale &scale)
 {
     return d->view && d->view->targetModel()->setTrailAltitudeScale(id, scale);
 }
 
-// Quita la escala de color por altura: la traza vuelve a su color unico.
+// Quita la escala propia de un objetivo: vuelve a valer la global.
 bool MapWidget::clearTargetTrailAltitudeScale(qint64 id)
 {
     return d->view && d->view->targetModel()->setTrailAltitudeScale(id, std::nullopt);
+}
+
+// Escala de color por altura de todos los que no fijaron la suya.
+void MapWidget::setDefaultTargetTrailAltitudeScale(const AltitudeColorScale &scale)
+{
+    if (d->view)
+        d->view->targetModel()->setDefaultTrailAltitudeScale(scale);
+}
+
+// Quita la escala global.
+void MapWidget::clearDefaultTargetTrailAltitudeScale()
+{
+    setDefaultTargetTrailAltitudeScale(AltitudeColorScale());
+}
+
+// Escala global actual (vacia = ninguna).
+AltitudeColorScale MapWidget::defaultTargetTrailAltitudeScale() const
+{
+    return d->view ? d->view->targetModel()->defaultTrailAltitudeScale() : AltitudeColorScale();
+}
+
+// Color del simbolo de un objetivo; su traza conserva el que tenia.
+bool MapWidget::setTargetColor(qint64 id, const QColor &color)
+{
+    return d->view && d->view->targetModel()->setColor(id, color);
+}
+
+// Color propio de la traza de un objetivo (invalido = el del simbolo).
+bool MapWidget::setTargetTrailColor(qint64 id, const QColor &color)
+{
+    return d->view && d->view->targetModel()->setTrailColor(id, color);
 }
 
 // ¿Tiene el rotulo fijado?
@@ -2459,6 +2508,35 @@ bool MapWidget::removeTarget(qint64 id)
     return d->view->targetModel()->remove(id);
 }
 
+// Borra unos objetivos y lo que cuelga de ellos, esten o no cargados. Primero lo que cuelga: asi
+// el borrado del objetivo no lo quita uno a uno con un paso de deshacer cada vez.
+int MapWidget::removeTargetsAndOwned(const QVector<qint64> &ids)
+{
+    if (!d->view)
+        return 0;
+    QSet<qint64> conjunto;
+    for (const qint64 id : ids)
+        if (id >= 0)
+            conjunto.insert(id);
+    if (conjunto.isEmpty())
+        return 0;
+    int borrados = d->view->overlayModel()->removeOwnedByTargets(conjunto);
+    if (d->view->rangeLayer())
+        borrados += d->view->rangeLayer()->removeOfTargets(conjunto);
+
+    TargetModel *m = d->view->targetModel();
+    ++d->lotesDeLineas;                 // las lineas CPA, una vez al final
+    m->beginBatch();
+    for (const qint64 id : conjunto)
+        if (m->contains(id) && removeTarget(id))
+            ++borrados;
+    m->endBatch();
+    --d->lotesDeLineas;
+    if (d->lineasPendientes)
+        d->refreshProximityLines();
+    return borrados;
+}
+
 // Elimina todos los objetivos (las zonas vigiladas quedan vacias, sin salidas) y
 // quita el resaltado. Con keepOwnedFeatures los circulos y sectores con dueno en un
 // objetivo quedan suspendidos en vez de borrarse (ver MapView::sincronizaDuenos).
@@ -2585,6 +2663,12 @@ void MapWidget::setTargetHistoryLimit(int maxPoints)
 {
     if (d->view)
         d->view->targetModel()->setHistoryMaxPoints(maxPoints);
+}
+
+// Tope actual de puntos del historial.
+int MapWidget::targetHistoryLimit() const
+{
+    return d->view ? d->view->targetModel()->historyMaxPoints() : 0;
 }
 
 // Distancia minima entre puntos del historial, en metros.

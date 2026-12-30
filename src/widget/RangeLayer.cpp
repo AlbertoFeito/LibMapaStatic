@@ -185,6 +185,33 @@ bool RangeLayer::remove(qint64 id)
     return quitado;
 }
 
+// Quita lo que cuelga de unos objetivos, con un solo repintado.
+int RangeLayer::removeOfTargets(const QSet<qint64> &targetIds)
+{
+    int quitados = 0;
+    for (auto it = m_rings.begin(); it != m_rings.end();) {
+        if (it.value().targetId >= 0 && targetIds.contains(it.value().targetId)) {
+            it = m_rings.erase(it);
+            ++quitados;
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_bearings.begin(); it != m_bearings.end();) {
+        const BearingLine &l = it.value();
+        if ((l.fromTarget >= 0 && targetIds.contains(l.fromTarget))
+            || (l.toTarget >= 0 && targetIds.contains(l.toTarget))) {
+            it = m_bearings.erase(it);
+            ++quitados;
+        } else {
+            ++it;
+        }
+    }
+    if (quitados > 0)
+        repintar();
+    return quitados;
+}
+
 // Quita todo.
 void RangeLayer::clear()
 {

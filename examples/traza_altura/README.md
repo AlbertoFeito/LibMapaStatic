@@ -47,7 +47,8 @@ mapa->setTargetTrailAltitudeScale(id, escala);
 QGeoCoordinate p(lat, lon, alturaMetros);
 mapa->updateTarget(id, p, rumbo, hora);
 
-mapa->clearTargetTrailAltitudeScale(id);   // vuelve a la traza de un solo color
+mapa->clearTargetTrailAltitudeScale(id);   // vuelve a la global o, si no hay, a un solo color
+mapa->setDefaultTargetTrailAltitudeScale(escala);   // la misma para todos los que no fijaron la suya
 ```
 
 Si la fuente da la altura en pies, conviértela a metros (× 0,3048) antes de pasarla, y define las

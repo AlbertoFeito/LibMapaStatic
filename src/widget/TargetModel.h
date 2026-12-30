@@ -92,7 +92,8 @@ public:
     bool setVisible(qint64 id, bool visible);
     //! Fija o suelta el rotulo de un objetivo (MapTarget::labelPinned). false si no existe.
     bool setLabelPinned(qint64 id, bool pinned);
-    //! Fija o quita la escala de color por altura de la traza (vacia = quitarla). false si no existe.
+    //! Fija o quita la escala de color por altura de la traza (vacia = un solo color
+    //! aunque haya global; nullopt = vale la global). false si no existe.
     bool setTrailAltitudeScale(qint64 id, std::optional<AltitudeColorScale> scale);
 
     /*!
@@ -148,7 +149,18 @@ public:
     {
         return t.labelHaloColor.value_or(m_defaultLabelHalo);
     }
+    //! Escala global de color por altura, para los que no fijaron la suya (vacia = ninguna).
+    const AltitudeColorScale &defaultTrailAltitudeScale() const { return m_defaultTrailScale; }
+    void setDefaultTrailAltitudeScale(const AltitudeColorScale &scale);
+    //! Escala que se aplica a \a t: la suya (aunque sea vacia) o, si no fijo ninguna, la global.
+    const AltitudeColorScale &effectiveTrailAltitudeScale(const MapTarget &t) const
+    {
+        return t.trailAltitudeScale ? *t.trailAltitudeScale : m_defaultTrailScale;
+    }
+    //! Color del simbolo; la traza conserva el que tenia. false si no existe o es invalido.
     bool setColor(qint64 id, const QColor &color);
+    //! Color propio de la traza (invalido = el del simbolo). false si no existe.
+    bool setTrailColor(qint64 id, const QColor &color);
 
     //! Fija (o reemplaza) un atributo libre del objetivo. Via para colgar datos
     //! de dominio en caliente (AIS, ADS-B, telemetria) sin que el modelo los
@@ -237,6 +249,7 @@ private:
     int m_trailMax = 300;
     int m_historyMax = 5000;
     double m_historyMinDist = 1.0;
+    AltitudeColorScale m_defaultTrailScale;   //!< Para los que no fijaron la suya; vacia = ninguna.
     QPointF m_defaultLabelOffset;   //!< Para los que no fijaron el suyo; (0,0).
     //! Halo de los rotulos que no fijaron el suyo: el blanco de siempre.
     QColor m_defaultLabelHalo = QColor(255, 255, 255, 200);
