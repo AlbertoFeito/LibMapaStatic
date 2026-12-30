@@ -15,6 +15,8 @@ private slots:
     void altitudeScaleBands();
     void altitudeRunsGroupContiguousBands();
     void symbolColorKeepsTrailColorAndZeroAltitude();
+    void trailTimesFollowTheTrail();
+    void minuteMarksInterpolateBetweenPositions();
     void historyAndRebuiltTrailKeepAltitude();
     void assignsIdAndOpensTrail();
     void updateStreamsPositionsIntoTrail();
@@ -715,6 +717,90 @@ void TstTargetModel::symbolColorKeepsTrailColorAndZeroAltitude()
     QCOMPARE(h.at(0).position.type(), QGeoCoordinate::Coordinate3D);
     QCOMPARE(h.at(0).position.altitude(), 0.0);
     QCOMPARE(h.at(1).position.type(), QGeoCoordinate::Coordinate2D);
+}
+
+// Cada punto de la traza tiene su hora por todos los caminos que la cambian.
+void TstTargetModel::trailTimesFollowTheTrail()
+{
+    TargetModel m;
+    const qint64 t0 = 1700000000000LL;
+    const auto hora = [t0](int s) { return QDateTime::fromMSecsSinceEpoch(t0 + s * 1000); };
+    const auto comprueba = [&m](qint64 id) {
+        const TargetModel::Entry &e = *m.entries().constFind(id);
+        return e.trail.size() == e.trailTimes.size();
+    };
+    MapTarget t;
+    t.position = QGeoCoordinate(22.0, -80.0);
+    const qint64 id = m.upsert(t, hora(0));
+    for (int i = 1; i <= 20; ++i)
+        QVERIFY(m.update(id, QGeoCoordinate(22.0 + i * 0.001, -80.0), qQNaN(), hora(i * 10)));
+    // Quieto un rato: la traza no crece, se alarga la estancia en el ultimo punto.
+    QVERIFY(m.update(id, QGeoCoordinate(22.02, -80.0), qQNaN(), hora(500)));
+    QCOMPARE(m.trail(id).size(), 21);
+    QCOMPARE(m.entries()[id].trailTimes.last().arrival, t0 + 200000);
+    QCOMPARE(m.entries()[id].trailTimes.last().departure, t0 + 500000);
+    QVERIFY(comprueba(id));
+    QVERIFY(m.setTrailLength(id, 5));                         // acortar
+    QVERIFY(comprueba(id));
+    QCOMPARE(m.entries()[id].trailTimes.first().arrival, t0 + 160000);
+    QVERIFY(m.setTrailLength(id, -1));                        // ampliar desde el historial
+    QVERIFY(comprueba(id));
+    QCOMPARE(m.trail(id).size(), 21);
+    QCOMPARE(m.entries()[id].trailTimes.first().arrival, t0);
+    QCOMPARE(m.entries()[id].trailTimes.last().departure, t0 + 500000);
+    m.setTrailMaxPoints(3);
+    QVERIFY(m.setTrailLength(id, std::nullopt));
+    QVERIFY(comprueba(id));
+    QCOMPARE(m.trail(id).size(), 3);
+    QVERIFY(m.setTrailLength(id, 0));
+    QVERIFY(comprueba(id));
+    QVERIFY(m.setTrailLength(id, 10));
+    QVERIFY(m.setHistory(id, m.history(id)));
+    QVERIFY(comprueba(id));
+    m.clearTrail(id);
+    QVERIFY(comprueba(id));
+
+    QVERIFY(m.setTrailStyle(id, TargetTrailStyle::Points));
+    QVERIFY(m.setTrailMinuteMarks(id, true));
+    QVERIFY(m.target(id)->trailStyle == TargetTrailStyle::Points && m.target(id)->trailMinuteMarks);
+    QVERIFY(!m.setTrailStyle(99999, TargetTrailStyle::Points));
+    QVERIFY(!m.setTrailMinuteMarks(99999, true));
+}
+
+// Origen 12:33:24 y una posicion cada 48 s: los minutos 34, 35 y 36 caen entre posiciones, en la
+// fraccion exacta de camino.
+void TstTargetModel::minuteMarksInterpolateBetweenPositions()
+{
+    using TT = TargetModel::TrailTime;
+    const qint64 doce33 = QDateTime(QDate(2026, 12, 30), QTime(12, 33), Qt::UTC).toMSecsSinceEpoch();
+    const auto seg = [doce33](int s) { return TT{ doce33 + s * 1000, doce33 + s * 1000 }; };
+    // 12:33:24, 12:34:12, 12:35:00 (en punto), 12:36:30
+    auto m = TargetLayer::minuteMarks({ seg(24), seg(72), seg(120), seg(210) });
+    QCOMPARE(m.size(), 3);
+    QCOMPARE(m.at(0).msecs, doce33 + 60000);
+    QCOMPARE(m.at(0).index, 1);
+    QCOMPARE(m.at(0).fraction, 36.0 / 48.0);
+    QCOMPARE(m.at(1).index, 2);
+    QCOMPARE(m.at(1).fraction, 1.0);                          // coincide con una posicion: una sola marca
+    QCOMPARE(m.at(2).index, 3);
+    QCOMPARE(m.at(2).fraction, 60.0 / 90.0);
+
+    // Varios minutos en un tramo; y quieto de 12:34:30 a 12:36:30: los minutos 35 y 36 en el punto.
+    m = TargetLayer::minuteMarks({ seg(0), { doce33 + 90000, doce33 + 210000 }, seg(330) });
+    QCOMPARE(m.size(), 5);
+    QCOMPARE(m.at(0).fraction, 60.0 / 90.0);
+    QCOMPARE(m.at(1).index, 1);
+    QCOMPARE(m.at(1).fraction, 1.0);
+    QCOMPARE(m.at(2).index, 1);
+    QCOMPARE(m.at(3).index, 2);
+    QCOMPARE(m.at(3).fraction, 30.0 / 120.0);                 // desde la SALIDA, no desde la llegada
+    QCOMPARE(m.at(4).fraction, 90.0 / 120.0);
+
+    // Horas que no avanzan, hueco enorme (hora mala) y casos vacios: nada.
+    QVERIFY(TargetLayer::minuteMarks({ seg(300), seg(0) }).isEmpty());
+    QVERIFY(TargetLayer::minuteMarks({ TT{ 0, 0 }, seg(0) }).isEmpty());
+    QVERIFY(TargetLayer::minuteMarks({}).isEmpty());
+    QVERIFY(TargetLayer::minuteMarks({ seg(24) }).isEmpty());
 }
 
 QTEST_MAIN(TstTargetModel)

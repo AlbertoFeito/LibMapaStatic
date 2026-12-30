@@ -247,6 +247,8 @@ private slots:
     void removeTargetsAndOwnedOnlyTouchesGivenIds();
     //! Las lineas CPA se rehacen al cerrar la carga, no con cada objetivo.
     void proximityLinesAreRebuiltOnceAfterLoad();
+    //! Traza por puntos y minutos: por objetivo, sin presupuesto y tras un cambio de pantalla.
+    void trailPointsAndMinuteMarks();
     //! Rotulo fijado (salta declutter y presupuesto) y ocultar rotulos por clase.
     void pinnedLabelsSkipDeclutterAndKindHiding();
     //! Antiguedad por tipo: umbrales, señal, reloj inyectable y atenuado opt-in.
@@ -3292,6 +3294,97 @@ void TstMapWidget::proximityLinesAreRebuiltOnceAfterLoad()
     // Al borrarlos desaparecen.
     QCOMPARE(b.removeTargetsAndOwned({ 1 }), 1);
     QVERIFY(b.proximityAlerts().isEmpty());
+}
+
+// Un objetivo que cruza las 13:00 (hora local) subiendo hacia el norte, con una posicion cada 20 s.
+void TstMapWidget::trailPointsAndMinuteMarks()
+{
+    MapWidget w(baseConfig(m_jsonPath));
+    QVERIFY(w.isReady());
+    w.resize(400, 400);
+    w.setZoom(13);
+    w.setCenter(QGeoCoordinate(22.0, -79.97));
+    const auto capa = w.findChild<MapView *>()->targetLayer();
+    QVERIFY(capa);
+
+    const QDateTime origen(QDate(2026, 12, 30), QTime(12, 57, 24));         // local
+    MapTarget t;
+    t.position = QGeoCoordinate(21.965, -79.97);
+    t.color = QColor(0, 0, 255);
+    t.labelVisible = false;
+    const qint64 id = w.addTarget(t, origen);
+    for (int i = 1; i <= 15; ++i)
+        QVERIFY(w.updateTarget(id, QGeoCoordinate(21.965 + i * 0.0045, -79.97), 0.0,
+                               origen.addSecs(i * 20)));
+    w.show();
+    const auto imagen = [&w] {
+        QTest::qWait(80);
+        return w.grab().toImage();
+    };
+    const QImage linea = imagen();
+    QVERIFY(capa->lastMinuteLabels().isEmpty());
+
+    // Minutos: de 12:57:24 a 13:02:24, con la hora completa al cambiar de hora.
+    QVERIFY(w.setTargetTrailMinuteMarks(id, true));
+    QVERIFY(imagen() != linea);
+    QStringList rotulos = capa->lastMinuteLabels();
+    std::sort(rotulos.begin(), rotulos.end());
+    QCOMPARE(rotulos, QStringList({ "01", "02", "13:00", "58", "59" }));
+    // Al alejar no caben todos: queda el mas redondo.
+    w.setZoom(9);
+    imagen();
+    QVERIFY(capa->lastMinuteLabels().contains(QStringLiteral("13:00")));
+    QVERIFY(capa->lastMinuteLabels().size() < 5);
+    w.setZoom(13);
+    w.setCenter(QGeoCoordinate(22.0, -79.97));
+    QVERIFY(w.setTargetTrailMinuteMarks(id, false));
+    QCOMPARE(imagen(), linea);
+
+    // Por puntos: hay huecos entre posiciones donde antes habia linea.
+    QVERIFY(w.setTargetTrailStyle(id, TargetTrailStyle::Points));
+    const QImage puntos = imagen();
+    QVERIFY(puntos != linea);
+    // Filas de la mitad de abajo donde la columna de la traza difiere del mapa sin traza.
+    QVERIFY(w.setTargetTrailLengthFor(id, 0));
+    const QImage fondo = imagen();
+    QVERIFY(w.clearTargetTrailLengthFor(id));
+    const auto filas = [&fondo](const QImage &img) {
+        int n = 0;
+        for (int y = img.height() * 6 / 10; y < img.height() * 9 / 10; ++y) {
+            bool hay = false;
+            for (int x = img.width() / 2 - 3; x <= img.width() / 2 + 3; ++x)
+                hay = hay || img.pixel(x, y) != fondo.pixel(x, y);
+            n += hay;
+        }
+        return n;
+    };
+    QVERIFY2(filas(puntos) > 10 && filas(puntos) < filas(linea) / 2,
+             qPrintable(QStringLiteral("filas: puntos %1, linea %2").arg(filas(puntos)).arg(filas(linea))));
+
+    // Con el presupuesto de trazas a cero: la linea desaparece, los puntos y los minutos no.
+    w.setTargetDetailBudget(0, 0);
+    QCOMPARE(imagen(), puntos);
+    QVERIFY(w.setTargetTrailStyle(id, TargetTrailStyle::Line));
+    QVERIFY(filas(imagen()) == 0);
+    QVERIFY(w.setTargetTrailMinuteMarks(id, true));
+    imagen();
+    QCOMPARE(capa->lastMinuteLabels().size(), 5);
+
+    // Resaltado: los minutos salen una vez (los pone el recorrido), no dos.
+    w.setSelectedTarget(id);
+    imagen();
+    QCOMPARE(capa->lastMinuteLabels().size(), 5);
+    w.clearSelectedTarget();
+
+    // Viajan en el MapTarget y las horas en el historial: igual tras un cambio de pantalla.
+    QVERIFY(w.setTargetTrailStyle(id, TargetTrailStyle::Points));
+    const QImage antes = imagen();
+    TargetWithHistory x{ *w.target(id), w.targetHistory(id) };
+    w.setTargets({});
+    w.setTargets({ x });
+    QCOMPARE(imagen(), antes);
+    QVERIFY(!w.setTargetTrailStyle(99999, TargetTrailStyle::Points));
+    QVERIFY(!w.setTargetTrailMinuteMarks(99999, true));
 }
 
 // Dos "aeronaves" a 500 m en planta y 1000 m de altura: con perfil aereo la alerta de 800 m no

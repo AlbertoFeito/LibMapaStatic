@@ -1,0 +1,98 @@
+Emitido: 30-12-2026 09:40 (hora de Cuba)
+
+RESUMEN: PROPUESTA DEL CAMBIO DE PANTALLA (30-12-2026) Y COMANDOS DE GIT
+=========================================================================
+
+## 1. Ya está en main (PR #64, fusionado)
+
+  Escala de color por altura GLOBAL (punto 4)
+    mapa->setDefaultTargetTrailAltitudeScale(escala);     // una vez, para todos
+    mapa->clearDefaultTargetTrailAltitudeScale();
+    mapa->defaultTargetTrailAltitudeScale();
+    - La escala propia de un objetivo manda. Propia VACÍA = un solo color.
+    - Quitar la propia: clearTargetTrailAltitudeScale(id).
+    - Altura 0 es un dato (toma su banda); NaN es "sin dato" (color único).
+
+  Color del símbolo (punto 7)
+    mapa->setTargetColor(id, color);        // solo el símbolo; la traza no cambia
+    mapa->setTargetTrailColor(id, color);   // solo la traza (color inválido = el del símbolo)
+    - Nuevo campo MapTarget::trailColor (opcional). Hasta ahora símbolo y traza
+      compartían MapTarget::color y no se podían separar.
+
+  Borrado por ids (puntos 2 y 3)
+    int n = mapa->removeTargetsAndOwned(ids);
+    - Objetivo, traza, historial, sectores, círculos, anillos y marcaciones de esos
+      ids, estén o no cargados. No toca los demás. No se puede deshacer.
+
+  Tope del historial (punto 6)
+    mapa->targetHistoryLimit();             // el que lo cambia es setTargetHistoryLimit
+
+  Líneas CPA (sale del punto 5)
+    - Se rehacen una vez por carga, no con cada objetivo. 1000 objetivos de 5000 puntos
+      (Qt 5.14.2 en Linux, orientativo; falta medir en MinGW):
+          306 alertas:    335 ms ->  202 ms
+          3591 alertas:  1345 ms ->  232 ms
+
+## 2. En un PR nuevo, sin fusionar (punto 8)
+     Rama ccr-e86ff116-2imngk
+
+  Traza por puntos
+    mapa->setTargetTrailStyle(id, TargetTrailStyle::Points);   // o ::Line
+    - Un punto por posición recibida. Con escala de altura, cada uno con su color.
+    - Los que caerían a menos de 5 px del anterior no se pintan; al acercar aparecen.
+
+  Minutos sobre la traza
+    mapa->setTargetTrailMinuteMarks(id, true);
+    - En el instante exacto, interpolado entre las dos posiciones vecinas.
+    - "34", "35"... y la hora completa ("13:00") al cambiar de hora. Hora local.
+    - Si no caben todos, quedan los más redondos; al acercar aparecen los demás.
+
+  Los dos son por objetivo y se combinan, se dibujan aunque haya más de 400 objetivos
+  visibles, y sobreviven al cambio de pantalla porque viajan en el MapTarget.
+  Los minutos cubren la traza dibujada (300 posiciones por defecto). Para todo el
+  recorrido: setTargetTrailLengthFor(id, -1), o resaltar el objetivo.
+
+## 3. Secuencia del cambio de pantalla
+
+    mapa->setTargetHistoryLimit(10000);              // una vez, con margen
+    mapa->beginTargetLoad();
+    mapa->setTargets(lista, true);
+    // por cada objetivo: setTargetVelocity y setTargetVerticalSpeed
+    mapa->endTargetLoad();
+    mapa->setSelectedTarget(id);                     // si había uno resaltado
+
+## 4. Comandos de git
+
+  Actualizar tu proyecto con lo ya fusionado:
+    cd /d D:\QtPro\LibMapaStatic
+    git status
+    git checkout main
+    git pull origin main
+
+  Probar el punto 8 antes de fusionarlo:
+    git fetch origin
+    git checkout -B prueba-minutos origin/ccr-e86ff116-2imngk
+
+  Volver a main:
+    git checkout main
+
+  Si "git status" muestra cambios tuyos, guárdalos antes con "git stash" y recupéralos
+  después con "git stash pop".
+
+## 5. Compilar e instalar
+  Desde la consola "Qt 5.14.2 (MinGW 7.3.0 64-bit)":
+    cd /d D:\QtPro\LibMapaStatic
+    if not exist build-qt5 mkdir build-qt5
+    cd build-qt5
+    qmake ..\qmake\libmapa\libmapa.pro && mingw32-make -j4 && mingw32-make install
+  Con Qt 6, lo mismo en build-qt6 desde la consola de Qt 6.11.2.
+  Después recompila tu aplicación ENTERA (Limpiar y Recompilar): MapTarget tiene campos
+  nuevos y mezclar objetos viejos con la librería nueva puede hacer que falle.
+
+## 6. Cómo verlo
+  Ejemplo examples/traza_altura: casillas "Por puntos" y "Escribir los minutos" en el
+  avión, con la escala de altura que se elija.
+
+## 7. Sin comprobar todavía
+  - Compilación y medición en Windows (MinGW).
+  - La aplicación real.

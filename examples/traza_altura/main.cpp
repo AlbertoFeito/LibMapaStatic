@@ -10,6 +10,9 @@
 //     0-150 m) o una que no cubre ninguna altura (todo cae al color unico). Bandas y colores son
 //     DATO de este ejemplo: la libreria no trae ninguno, y van en METROS.
 //   - LEYENDA de la escala elegida, con su color.
+//   - TRAZA POR PUNTOS y MINUTOS, solo en el avion (MapTarget::trailStyle, trailMinuteMarks): un punto
+//     por posicion y, sobre la traza, el minuto de cada instante («34», «35»... y «13:00» al cambiar
+//     de hora). El reloj simulado corre deprisa (2 s por paso) para que pasen minutos.
 //   - CAMBIO DE PANTALLA: hace la foto de targets() y targetHistory(), lo borra todo y lo vuelve a
 //     cargar con setTargets(): la traza sale rehecha desde el historial y conserva sus colores
 //     (el historial guarda la altura).
@@ -19,12 +22,13 @@
 //   traza_altura <paquete> --comprobar
 //        -> sin ventana: comprueba lo anterior mirando los pixeles de la imagen.
 //   traza_altura <paquete> --captura=imagen.png
-//        -> abre la ventana, guarda una imagen y sale.
+//        -> abre la ventana, guarda una imagen y sale. Con --puntos, el avion por puntos y con minutos.
 
 #include <libmapa/MapTarget.h>
 #include <libmapa/MapWidget.h>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -56,6 +60,7 @@ const qint64 kAvion = 1, kDron = 2, kBarco = 3;
 const double kRadioAvion = 9000.0;             // m: vuelta del avion
 const double kRadioDron = 1500.0;              // m: circulo del dron
 const int kPasoMs = 200;                       // cada cuanto avanza la simulacion
+const int kSegundosPorPaso = 2;                // lo que corre la hora simulada en cada paso
 const int kTrazaPuntos = 600;                  // largo de la traza dibujada
 
 // Escalas que ofrece el combo. Colores opacos y muy distintos entre si para que se vean bien
@@ -154,6 +159,21 @@ public:
         le->addWidget(m_leyenda);
         lp->addWidget(gEscala);
 
+        auto *gTraza = new QGroupBox(tr("Traza del avion"), panel);
+        auto *lt = new QVBoxLayout(gTraza);
+        auto *puntos = new QCheckBox(tr("Por puntos (uno por posicion)"), gTraza);
+        auto *minutos = new QCheckBox(tr("Escribir los minutos"), gTraza);
+        lt->addWidget(puntos);
+        lt->addWidget(minutos);
+        lp->addWidget(gTraza);
+        connect(puntos, &QCheckBox::toggled, this, [this](bool on) {
+            m_mapa->setTargetTrailStyle(kAvion, on ? TargetTrailStyle::Points : TargetTrailStyle::Line);
+        });
+        connect(minutos, &QCheckBox::toggled, this,
+                [this](bool on) { m_mapa->setTargetTrailMinuteMarks(kAvion, on); });
+        m_puntos = puntos;
+        m_minutos = minutos;
+
         auto *gEstado = new QGroupBox(tr("Altura actual"), panel);
         auto *lf = new QFormLayout(gEstado);
         m_altAvion = new QLabel(gEstado);
@@ -199,12 +219,19 @@ public:
 
     MapWidget *mapa() const { return m_mapa; }
 
+    // Marca o desmarca las dos casillas de la traza del avion.
+    void puntosYMinutos(bool on)
+    {
+        m_puntos->setChecked(on);
+        m_minutos->setChecked(on);
+    }
+
     // Avanza la simulacion \a pasos pasos: cada uno mueve los tres objetivos y anota su altura.
     void avanza(int pasos)
     {
         for (int k = 0; k < pasos; ++k) {
             ++m_paso;
-            m_hora = m_hora.addMSecs(kPasoMs);
+            m_hora = m_hora.addSecs(kSegundosPorPaso);
             const double a = m_paso * 0.01;   // radianes de vuelta
             // Avion: una vuelta grande; sube y baja dos veces por vuelta.
             QGeoCoordinate pa = kCentro.atDistanceAndAzimuth(kRadioAvion, qRadiansToDegrees(a));
@@ -287,6 +314,8 @@ private:
 
     MapWidget *m_mapa = nullptr;
     QComboBox *m_combo = nullptr;
+    QCheckBox *m_puntos = nullptr;
+    QCheckBox *m_minutos = nullptr;
     QLabel *m_leyenda = nullptr;
     QLabel *m_altAvion = nullptr;
     QLabel *m_altDron = nullptr;
@@ -352,6 +381,14 @@ int comprobar(Ventana &v)
     exige(std::isnan(m->target(kBarco)->position.altitude()), "el barco no deberia tener altura", &fallos);
     v.aplicaEscala(0);
     exige(!m->target(kAvion)->trailAltitudeScale.has_value(), "sin escala no deberia quedar ninguna", &fallos);
+
+    // Puntos y minutos: viajan en el MapTarget, asi que sobreviven al cambio de pantalla.
+    v.puntosYMinutos(true);
+    v.cambioDePantalla();
+    exige(m->target(kAvion)->trailStyle == TargetTrailStyle::Points
+              && m->target(kAvion)->trailMinuteMarks,
+          "puntos y minutos deberian sobrevivir al cambio de pantalla", &fallos);
+    v.puntosYMinutos(false);
 
     // Los pixeles, solo si el paquete deja acercarse lo bastante: con un paquete de pocos niveles
     // (el minimo de probar_instalacion llega a z2) la vuelta de 9 km es un punto y no hay traza que ver.
@@ -421,6 +458,7 @@ int main(int argc, char *argv[])
             const QString destino = a.mid(int(strlen("--captura=")));
             ventana.avanza(700);
             ventana.aplicaEscala(1);
+            ventana.puntosYMinutos(app.arguments().contains(QStringLiteral("--puntos")));
             QTimer::singleShot(2500, &app, [&ventana, &app, destino] {
                 esperaRepintado(ventana.mapa());
                 ventana.grab().save(destino);

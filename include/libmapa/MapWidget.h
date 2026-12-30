@@ -1005,6 +1005,25 @@ public:
     //! Color propio de la traza y del recorrido; invalido = vuelve a seguir al del simbolo. false
     //! si el objetivo no existe.
     bool setTargetTrailColor(qint64 id, const QColor &color);
+    /*!
+     * \brief Dibuja la traza de un objetivo en linea o por PUNTOS, uno por posicion recibida.
+     *
+     * Con escala de altura, cada punto toma el color de la banda de su altura. Los que caerian
+     * pegados en pantalla (a menos de 5 px del anterior) no se pintan: al acercar el mapa aparecen.
+     * Vale tambien para el recorrido del objetivo resaltado. false si el objetivo no existe.
+     */
+    bool setTargetTrailStyle(qint64 id, TargetTrailStyle style);
+    /*!
+     * \brief Escribe sobre la traza de un objetivo el MINUTO de cada instante.
+     *
+     * La marca cae donde estaba el objetivo en el segundo 00 de cada minuto, interpolando entre
+     * las dos posiciones vecinas segun sus horas. Rotulo: el minuto («34», «35»...) y, al cambiar
+     * de hora, la hora completa («13:00»); en hora LOCAL. Si no caben todos, se quedan los mas
+     * redondos (horas, medias, cuartos...). Se combina con cualquier estilo de traza; cubre la traza
+     * dibujada (\ref setTargetTrailLength) y, si es el resaltado, todo su recorrido. Entre dos
+     * posiciones separadas mas de 24 horas no se interpola. false si el objetivo no existe.
+     */
+    bool setTargetTrailMinuteMarks(qint64 id, bool on);
     //! ¿Tiene el rotulo fijado? (false si no existe).
     bool isTargetLabelPinned(qint64 id) const;
     /*!
