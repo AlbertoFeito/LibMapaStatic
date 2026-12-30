@@ -24,6 +24,22 @@ constexpr int kAlfaTrazaUnica = 140;        // alfa del color unico: la traza no
 constexpr double kAnchoTraza = 1.5;         // grosor en pixeles
 constexpr double kDecimacionTrazaPx = 2.0;  // se saltan puntos a menos de esto del anterior
 
+constexpr double kDiametroPuntoTraza = 4.0;    // traza por puntos
+constexpr double kDecimacionPuntosPx = 5.0;    // mas juntos que esto, los puntos serian una linea
+
+// Puntos (en pixeles) que se pintan de una traza por puntos: sin los pegados al anterior.
+void anadePunto(QPolygonF &puntos, const QPointF &p)
+{
+    if (puntos.isEmpty() || QLineF(puntos.last(), p).length() >= kDecimacionPuntosPx)
+        puntos.append(p);
+}
+
+// Pluma redonda: drawPoints con ella pinta discos.
+QPen plumaDePuntos(const QColor &color, double diametro)
+{
+    return QPen(color, diametro, Qt::SolidLine, Qt::RoundCap);
+}
+
 // Color de la traza y del recorrido: el propio o, si no se fijo, el del simbolo.
 QColor trailColorOf(const MapTarget &t)
 {
@@ -219,6 +235,7 @@ void TargetLayer::draw(QCPPainter *painter)
     m_lastLabels = 0;
     m_lastTrails = 0;
     m_labelCells.clear();
+    m_lastMinuteLabels.clear();
     m_labelBoxes.clear();   // cajas de etiqueta de este frame, para hit-test
 
     // Historial del seleccionado, debajo de todo y FUERA del culling: aunque el
@@ -250,7 +267,10 @@ void TargetLayer::draw(QCPPainter *painter)
         }
         const bool sinRotuloPorClase = !m_labelKindsHidden.isEmpty()
                                        && m_labelKindsHidden.contains(v.first->target.kind);
-        drawTarget(painter, *v.first, v.second, conTrazas && !tenue,
+        // Por puntos o con minutos: lo pidio el operador, no lo apaga el presupuesto.
+        const bool trazaPedida = v.first->target.trailStyle != TargetTrailStyle::Line
+                                 || v.first->target.trailMinuteMarks;
+        drawTarget(painter, *v.first, v.second, (conTrazas || trazaPedida) && !tenue,
                    conEtiquetas && !tenue && !sinRotuloPorClase, sel, m_labelCells);
         if (tenue || porEdad)
             painter->restore();
@@ -418,7 +438,7 @@ void TargetLayer::drawProximity(QPainter *painter) const
 
 // Dibuja el historial completo de un objetivo, del ORIGEN a la posicion actual:
 // linea del color del objetivo sobre un halo blanco (se ve sobre cualquier
-// fondo), decimada a ~1.5 px, y en el origen un cuadro con la hora en que se vio
+// fondo), decimada a ~1.5 px (o puntos, si su traza va por puntos), y en el origen un cuadro con la hora en que se vio
 // por primera vez. Es lo que permite saber de donde vino.
 void TargetLayer::drawHistory(QPainter *painter, const TargetModel::Entry &e) const
 {
@@ -440,7 +460,15 @@ void TargetLayer::drawHistory(QPainter *painter, const TargetModel::Entry &e) co
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setBrush(Qt::NoBrush);
-    if (linea.size() >= 2) {
+    if (e.target.trailStyle == TargetTrailStyle::Points) {
+        QPolygonF puntos;
+        for (const QPointF &p : linea)
+            anadePunto(puntos, p);
+        painter->setPen(plumaDePuntos(QColor(255, 255, 255, 170), kDiametroPuntoTraza + 2.5));
+        painter->drawPoints(puntos);
+        painter->setPen(plumaDePuntos(trailColorOf(e.target), kDiametroPuntoTraza));
+        painter->drawPoints(puntos);
+    } else if (linea.size() >= 2) {
         QPen halo(QColor(255, 255, 255, 170), 4.5);
         halo.setJoinStyle(Qt::RoundJoin);
         painter->setPen(halo);
@@ -449,6 +477,25 @@ void TargetLayer::drawHistory(QPainter *painter, const TargetModel::Entry &e) co
         pen.setJoinStyle(Qt::RoundJoin);
         painter->setPen(pen);
         painter->drawPolyline(linea);
+    }
+
+    if (e.target.trailMinuteMarks) {
+        QVector<QPointF> puntos;
+        QVector<TargetModel::TrailTime> horas;
+        puntos.reserve(e.history.size() + 1);
+        horas.reserve(e.history.size() + 1);
+        for (const TargetModel::HistoryPoint &h : e.history) {
+            puntos.append(screenPos(QGeoCoordinate(h.lat, h.lon)));
+            horas.append({ h.msecs, h.msecs });
+        }
+        const TargetModel::HistoryPoint &u = e.history.last();
+        if (u.lat == e.target.position.latitude() && u.lon == e.target.position.longitude()) {
+            horas.last().departure = std::max(u.msecs, e.lastMsecs);
+        } else {
+            puntos.append(screenPos(e.target.position));
+            horas.append({ e.lastMsecs, e.lastMsecs });
+        }
+        drawMinuteMarks(painter, puntos, horas, trailColorOf(e.target));
     }
 
     // Marca del origen: cuadro hueco + "origen HH:mm:ss" (hora local).
@@ -526,6 +573,148 @@ void TargetLayer::drawTrailByAltitude(QPainter *painter, const TargetModel::Entr
         ++m_lastTrails;
 }
 
+// Traza por puntos: uno por posicion recibida, sin linea. Con escala de altura, cada punto con el
+// color de su propia banda; los seguidos del mismo color se pintan de una vez.
+void TargetLayer::drawTrailPoints(QPainter *painter, const TargetModel::Entry &e) const
+{
+    const AltitudeColorScale &escala = m_model->effectiveTrailAltitudeScale(e.target);
+    QColor colorUnico = trailColorOf(e.target);
+    colorUnico.setAlpha(kAlfaTrazaUnica);
+    QPolygonF puntos;
+    int banda = -1;
+    const auto pinta = [&] {
+        if (puntos.isEmpty())
+            return;
+        painter->setPen(plumaDePuntos(banda >= 0 ? escala.bands.at(banda).color : colorUnico,
+                                      kDiametroPuntoTraza));
+        painter->drawPoints(puntos);
+        puntos.clear();
+    };
+    QPointF ultimo;
+    bool primero = true;
+    for (const QGeoCoordinate &c : e.trail) {
+        const QPointF p = screenPos(c);
+        if (!primero && QLineF(ultimo, p).length() < kDecimacionPuntosPx)
+            continue;
+        const int b = escala.bandFor(c.altitude());
+        if (b != banda) {
+            pinta();
+            banda = b;
+        }
+        puntos.append(p);
+        ultimo = p;
+        primero = false;
+    }
+    pinta();
+    ++m_lastTrails;
+}
+
+// Minutos en punto de una traza. La hora en ms UTC es multiplo de 60 000 en cada minuto en punto,
+// tambien en hora local (los husos son de minutos enteros).
+QVector<TargetLayer::MinuteMark> TargetLayer::minuteMarks(
+    const QVector<TargetModel::TrailTime> &times)
+{
+    constexpr qint64 kMinuto = 60 * 1000;
+    constexpr qint64 kHuecoMaximo = 24 * 60 * kMinuto;
+    QVector<MinuteMark> marcas;
+    // Minutos en (desde, hasta]: repartidos por el camino a 'i' o, si esta quieto, en 'i'.
+    const auto anade = [&marcas](int i, qint64 desde, qint64 hasta, bool quieto) {
+        if (hasta <= desde || hasta - desde > kHuecoMaximo)
+            return;
+        qint64 m = desde - desde % kMinuto;
+        while (m <= desde)
+            m += kMinuto;
+        for (; m <= hasta; m += kMinuto)
+            marcas.append({ i, quieto ? 1.0 : double(m - desde) / double(hasta - desde), m });
+    };
+    for (int i = 0; i < times.size(); ++i) {
+        if (i > 0)
+            anade(i, times.at(i - 1).departure, times.at(i).arrival, false);
+        anade(i, times.at(i).arrival, times.at(i).departure, true);
+    }
+    return marcas;
+}
+
+// Escribe los minutos sobre la traza: una rayita que la cruza y, al lado, el minuto (o la hora
+// completa al cambiar de hora), en hora local. Cuando no caben, ganan los mas redondos; un minuto
+// sin sitio para el texto conserva la rayita si no pisa a otra.
+void TargetLayer::drawMinuteMarks(QPainter *painter, const QVector<QPointF> &points,
+                                  const QVector<TargetModel::TrailTime> &times,
+                                  const QColor &color) const
+{
+    QCustomPlot *plot = parentPlot();
+    if (!plot || points.size() != times.size())
+        return;
+    struct Marca {
+        QPointF p;
+        QPointF normal;     // perpendicular a la traza, unitaria
+        QString texto;
+        int rango;          // 0 = hora en punto ... 5 = minuto cualquiera
+    };
+    const QRectF pantalla = QRectF(plot->viewport()).adjusted(-20, -20, 20, 20);
+    QVector<Marca> marcas;
+    for (const MinuteMark &m : minuteMarks(times)) {
+        const QPointF b = points.at(m.index);
+        const QPointF a = m.index > 0 ? points.at(m.index - 1) : b;
+        const QPointF p = a + (b - a) * m.fraction;
+        if (!pantalla.contains(p))
+            continue;
+        const double largo = QLineF(a, b).length();
+        const QPointF n = largo > 0.1 ? QPointF(-(b - a).y(), (b - a).x()) / largo : QPointF(1.0, 0.0);
+        const QTime hora = QDateTime::fromMSecsSinceEpoch(m.msecs).time();
+        const int min = hora.minute();
+        const int rango = min == 0 ? 0 : min % 30 == 0 ? 1 : min % 15 == 0 ? 2
+                        : min % 10 == 0 ? 3 : min % 5 == 0 ? 4 : 5;
+        marcas.append({ p, n, hora.toString(min == 0 ? QStringLiteral("HH:mm") : QStringLiteral("mm")),
+                        rango });
+    }
+    if (marcas.isEmpty())
+        return;
+    std::stable_sort(marcas.begin(), marcas.end(),
+                     [](const Marca &x, const Marca &y) { return x.rango < y.rango; });
+
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setBrush(Qt::NoBrush);
+    QFont f = painter->font();
+    f.setPointSizeF(8.0);
+    f.setBold(false);
+    painter->setFont(f);
+    const QFontMetricsF fm(f);
+    QColor tinta = color.darker(130);
+    tinta.setAlpha(255);
+    QVector<QRectF> ocupadas;       // rotulos ya puestos
+    QVector<QPointF> rayitas;
+    for (const Marca &m : marcas) {
+        const bool pegada = std::any_of(rayitas.cbegin(), rayitas.cend(), [&m](const QPointF &q) {
+            return QLineF(q, m.p).length() < 4.0;
+        });
+        if (pegada)
+            continue;
+        rayitas.append(m.p);
+        const double media = m.rango == 0 ? 6.0 : 4.0;
+        painter->setPen(QPen(QColor(255, 255, 255, 190), 3.5));
+        painter->drawLine(m.p - m.normal * media, m.p + m.normal * media);
+        painter->setPen(QPen(tinta, 1.5));
+        painter->drawLine(m.p - m.normal * media, m.p + m.normal * media);
+
+        const QSizeF tam(fm.horizontalAdvance(m.texto) + 2.0, fm.height());
+        // Separacion a la que la caja no toca la rayita, venga la traza en la direccion que venga.
+        const double lejos = media + 2.0 + std::abs(m.normal.x()) * tam.width() / 2.0
+                             + std::abs(m.normal.y()) * tam.height() / 2.0;
+        const QPointF centro = m.p + m.normal * lejos;
+        const QRectF caja(centro.x() - tam.width() / 2.0, centro.y() - tam.height() / 2.0,
+                          tam.width(), tam.height());
+        if (std::any_of(ocupadas.cbegin(), ocupadas.cend(),
+                        [&caja](const QRectF &q) { return q.intersects(caja); }))
+            continue;
+        ocupadas.append(caja);
+        LabelPaint::texto(painter, caja, m.texto, tinta, QColor(255, 255, 255, 220), 1.5);
+        m_lastMinuteLabels.append(m.texto);
+    }
+    painter->restore();
+}
+
 // Dibuja UN objetivo ya situado en 'pos': su traza (si drawTrail), su simbolo
 // (icono de la app o galon por defecto) y su etiqueta (si drawLabel y la celda
 // de pantalla esta libre: declutter). El culling ya lo hizo draw().
@@ -546,6 +735,9 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
 
     // --- Traza -------------------------------------------------------------
     if (drawTrail && t.trailVisible && e.trail.size() >= 2
+        && t.trailStyle == TargetTrailStyle::Points) {
+        drawTrailPoints(painter, e);
+    } else if (drawTrail && t.trailVisible && e.trail.size() >= 2
         && !m_model->effectiveTrailAltitudeScale(t).isEmpty()) {
         drawTrailByAltitude(painter, e);
     } else if (drawTrail && t.trailVisible && e.trail.size() >= 2) {
@@ -577,6 +769,15 @@ void TargetLayer::drawTarget(QPainter *painter, const TargetModel::Entry &e,
             painter->setRenderHint(QPainter::Antialiasing, true);
             ++m_lastTrails;
         }
+    }
+
+    // Minutos sobre la traza; los del resaltado ya los puso su recorrido completo (drawHistory).
+    if (drawTrail && t.trailVisible && t.trailMinuteMarks && !(selected && m_historyVisible)) {
+        QVector<QPointF> puntos;
+        puntos.reserve(e.trail.size());
+        for (const QGeoCoordinate &c : e.trail)
+            puntos.append(screenPos(c));
+        drawMinuteMarks(painter, puntos, e.trailTimes, trailColorOf(t));
     }
 
     // --- Simbolo -----------------------------------------------------------

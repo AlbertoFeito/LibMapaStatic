@@ -121,6 +121,12 @@ struct AltitudeColorScale
     bool isEmpty() const { return bands.isEmpty(); }
 };
 
+//! Como se dibuja la traza de un objetivo (\ref MapTarget::trailStyle).
+enum class TargetTrailStyle {
+    Line = 0,    //!< Linea solida (por defecto, como siempre).
+    Points       //!< Un punto en cada posicion recibida, sin linea que los una.
+};
+
 /*!
  * \brief Estado de ANTIGUEDAD de un objetivo (la edad de su ultima posicion), segun el
  *        perfil de su tipo de medio (\ref TargetKindProfile).
@@ -255,6 +261,19 @@ struct MapTarget
      * dato" y no tiene banda. Ver \ref MapWidget::setTargetTrailAltitudeScale.
      */
     std::optional<AltitudeColorScale> trailAltitudeScale;
+
+    /*!
+     * \brief Traza en linea o por puntos (ver \ref MapWidget::setTargetTrailStyle).
+     *
+     * Un objetivo con \c Points o con \a trailMinuteMarks dibuja su traza aunque haya mas
+     * objetivos a la vista que los del presupuesto (\ref MapWidget::setTargetDetailBudget): lo ha
+     * marcado el operador.
+     */
+    TargetTrailStyle trailStyle = TargetTrailStyle::Line;
+
+    //! true = la traza lleva escritos los minutos por los que paso el objetivo
+    //! (ver \ref MapWidget::setTargetTrailMinuteMarks).
+    bool trailMinuteMarks = false;
 
     /*!
      * \brief Color PROPIO del halo del rotulo (formulario) de este objetivo.

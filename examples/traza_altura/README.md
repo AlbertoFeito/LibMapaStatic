@@ -56,3 +56,14 @@ bandas también en metros.
 
 Cada tramo entre dos posiciones toma la banda de su altura **media**; los tramos seguidos de la
 misma banda salen en una sola línea. Grosor y decimación son los de la traza de siempre.
+
+## Traza por puntos y minutos
+
+Las dos casillas de «Traza del avión» usan:
+
+```cpp
+mapa->setTargetTrailStyle(id, TargetTrailStyle::Points);   // un punto por posición recibida
+mapa->setTargetTrailMinuteMarks(id, true);                 // «34», «35»... y «13:00» al cambiar de hora
+```
+
+El reloj simulado corre deprisa (2 s por paso) para que pasen minutos.

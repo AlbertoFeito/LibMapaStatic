@@ -48,3 +48,4 @@ al final; al fusionarse, no se borra.
 | `claude/diseno-archivo` | pendiente | Diseño (solo documento) del archivo de seguimiento configurable: procesado, crudo por fuente y eventos, un fichero por día |
 | `claude/traza-gradiente-altura` | pendiente | Traza con color por altura (`AltitudeColorScale`, `setTargetTrailAltitudeScale`); el historial guarda la altura |
 | `ccr-e86ff116-2imngk` | #64 | Propuesta del cambio de pantalla del 30-12-2026: respuesta con mediciones, escala de altura global, `setTargetColor`, `targetHistoryLimit`, `removeTargetsAndOwned` y líneas CPA una vez por carga |
+| `ccr-e86ff116-2imngk` (2.ª vez, desde `main`) | pendiente | Traza por puntos y minutos sobre la traza, por objetivo (`setTargetTrailStyle`, `setTargetTrailMinuteMarks`) |

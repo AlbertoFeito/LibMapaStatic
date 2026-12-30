@@ -43,6 +43,7 @@ traza ni su historial).
 | `attributes` | Datos libres de la app | Para quitar uno: `removeTargetAttribute`, no un `QVariant()` inválido. |
 | `color` | Símbolo (y traza, si no hay `trailColor`) | `setTargetColor` cambia solo el símbolo. |
 | `trailColor` | Color **propio** de la traza (`std::optional<QColor>`) | Sin fijar = el de `color`. |
+| `trailStyle`, `trailMinuteMarks` | Traza por puntos y minutos escritos | Viajan con el objetivo; las horas salen del historial entregado. |
 | `trailAltitudeScale` | Escala **propia** de color por altura (`std::optional`) | Sin fijar = la global (`setDefaultTargetTrailAltitudeScale`); vacía = un solo color. |
 | `labelVisible`, `trailVisible` | Mostrar rótulo / traza de este objetivo | |
 | `labelOffsetPx`, `labelOffsetSet` | Desplazamiento **propio** del formulario | Si el operador lo arrastró, está aquí: por eso hay que leerlo de `targets()` y no de lo que se dio al crear. `targetLabelMoved` avisa de cada arrastre. |

@@ -2336,6 +2336,18 @@ bool MapWidget::setTargetTrailColor(qint64 id, const QColor &color)
     return d->view && d->view->targetModel()->setTrailColor(id, color);
 }
 
+// Traza de un objetivo en linea o por puntos.
+bool MapWidget::setTargetTrailStyle(qint64 id, TargetTrailStyle style)
+{
+    return d->view && d->view->targetModel()->setTrailStyle(id, style);
+}
+
+// Minutos escritos sobre la traza de un objetivo.
+bool MapWidget::setTargetTrailMinuteMarks(qint64 id, bool on)
+{
+    return d->view && d->view->targetModel()->setTrailMinuteMarks(id, on);
+}
+
 // ¿Tiene el rotulo fijado?
 bool MapWidget::isTargetLabelPinned(qint64 id) const
 {

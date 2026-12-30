@@ -158,6 +158,25 @@ public:
     static QVector<TrailRun> altitudeRuns(const QVector<QGeoCoordinate> &trail,
                                           const AltitudeColorScale &scale);
 
+    //! Un minuto en punto sobre una traza: esta entre los puntos \a index - 1 e \a index, a la
+    //! fraccion \a fraction del camino (1 = en \a index). \a msecs es su hora (ms UTC).
+    struct MinuteMark {
+        int index = 0;
+        double fraction = 1.0;
+        qint64 msecs = 0;
+    };
+    /*!
+     * \brief Minutos en punto por los que pasa una traza, segun la hora de sus puntos.
+     *
+     * Se interpola entre la salida de un punto y la llegada al siguiente; los minutos que el
+     * objetivo paso quieto quedan en ese punto. El instante del primer punto no se marca. Se saltan
+     * los huecos de mas de 24 h y las horas que no avanzan (un dato con la hora mal no debe
+     * generar millones de marcas).
+     */
+    static QVector<MinuteMark> minuteMarks(const QVector<TargetModel::TrailTime> &times);
+    //! Rotulos de minuto dibujados en el ultimo repintado (para pruebas).
+    QStringList lastMinuteLabels() const { return m_lastMinuteLabels; }
+
 protected:
     void applyDefaultAntialiasingHint(QCPPainter *painter) const override;
     void draw(QCPPainter *painter) override;
@@ -167,6 +186,10 @@ private slots:
 
 private:
     QPointF screenPos(const QGeoCoordinate &c) const;
+    // Traza por puntos, y minutos escritos sobre una traza (puntos ya en pixeles).
+    void drawTrailPoints(QPainter *painter, const TargetModel::Entry &e) const;
+    void drawMinuteMarks(QPainter *painter, const QVector<QPointF> &points,
+                         const QVector<TargetModel::TrailTime> &times, const QColor &color) const;
     // Dibuja un objetivo ya situado en 'pos' (en pantalla). drawTrail/drawLabel
     // los decide draw() segun el nivel de detalle; labelCells acumula las celdas
     // ya ocupadas por una etiqueta para no solaparlas (declutter).
@@ -191,6 +214,7 @@ private:
     TargetSymbolProvider m_symbolProvider;   //!< Lo pone la app; vacio = galon.
 
     double m_symbolPx = 7.0;
+    mutable QStringList m_lastMinuteLabels;   //!< Minutos escritos en el ultimo frame.
     int m_labelBudget = 150;         //!< Tope de etiquetas visibles (nivel detalle).
     int m_trailBudget = 400;         //!< Tope de trazas visibles (nivel detalle).
     qint64 m_selected = -1;          //!< Objetivo resaltado (-1 = ninguno).

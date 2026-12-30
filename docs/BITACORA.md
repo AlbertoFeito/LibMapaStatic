@@ -8003,3 +8003,35 @@ Solo los objetivos cuestan 109 ms, y 1000 sectores por pantalla no lo cambian: `
 **Pruebas.** `tst_targetmodel`: escala efectiva, color de traza conservado, 0 frente a NaN en el historial.
 `tst_mapwidget`: escala global y excepción píxel a píxel, borrado por ids con dos pantallas, y líneas CPA idénticas
 cargando uno a uno o en silencio.
+
+## 201. Traza por puntos y minutos sobre la traza
+
+**Qué se pidió.** El punto 8 de la propuesta del 30-12-2026: que un objetivo concreto pueda llevar la traza por puntos
+(uno por posición recibida) y, a voluntad, el minuto de cada instante escrito encima. Con origen a las 12:33:24: 34, 35,
+36... Decisiones del equipo: instante exacto interpolado, «13:00» al cambiar de hora, hora local y sin que lo apague el
+presupuesto de trazas.
+
+**Qué se hizo.**
+1. `MapTarget::trailStyle` (`TargetTrailStyle::Line` / `Points`) y `trailMinuteMarks`, con `setTargetTrailStyle` y
+   `setTargetTrailMinuteMarks`. Independientes entre sí; viajan en el `MapTarget`, así que sobreviven al cambio de pantalla.
+2. **La traza guarda la hora** (`TargetModel::TrailTime`, en paralelo a `trail`): la de llegada a cada punto y la última
+   en que se le vio allí. Con una sola hora, un objetivo parado diez minutos repartiría esos minutos por el tramo
+   siguiente. La traza rehecha desde el historial solo tiene la de llegada: el historial no anota estancias (si la app
+   siembra posiciones repetidas, sí se conservan).
+3. `TargetLayer::minuteMarks` calcula las marcas (función pura, con prueba propia). Salta los huecos de más de 24 h y
+   las horas que no avanzan: una hora errónea (1970) habría generado millones de marcas en cada repintado.
+4. El rótulo va al lado de una rayita que cruza la traza. Si no caben todos se colocan primero los redondos (horas,
+   medias, cuartos...), para que al alejar queden 30, 45, 13:00 y no unos cualesquiera.
+5. Puntos a menos de 5 px del anterior no se pintan: tan juntos volverían a ser una línea. Al acercar aparecen.
+6. Un objetivo con puntos o minutos salta `setTargetDetailBudget`, como el rótulo fijado. El atenuado del filtro, la
+   agrupación y `trailVisible = false` sí mandan sobre él.
+7. El recorrido del objetivo **resaltado** usa el mismo estilo: en línea taparía los puntos. Sus minutos los pone el
+   recorrido entero, y no se repiten en la traza.
+
+**Límite:** los minutos cubren la traza dibujada (300 posiciones por defecto), no el historial, salvo en el resaltado. Si el
+historial se aclara, la interpolación se hace entre los puntos que quedan.
+
+**Pruebas.** `tst_targetmodel`: horas en paralelo por todos los caminos que cambian la traza; fracciones exactas,
+estancias, horas malas. `tst_mapwidget`: rótulos esperados cruzando las 13:00, huecos entre puntos, presupuesto a cero,
+resaltado sin duplicar e imagen idéntica tras un cambio de pantalla. Ejemplo: dos casillas en `examples/traza_altura`
+(`--captura=x.png --puntos`).

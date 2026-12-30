@@ -20,11 +20,44 @@ void TargetModel::podarTraza(Entry &e)
         return;                    // traza ilimitada: se guarda entera
     if (largo == 0) {
         e.trail.clear();
+        e.trailTimes.clear();
         return;                    // sin traza
     }
     // Se recorta por delante: la traza guarda las ultimas 'largo' posiciones.
-    if (e.trail.size() > largo)
+    if (e.trail.size() > largo) {
+        e.trailTimes.remove(0, e.trail.size() - largo);
         e.trail.remove(0, e.trail.size() - largo);
+    }
+}
+
+// Anade una posicion a la traza con su hora. Si es la misma que la ultima, el objetivo sigue
+// ahi: solo se alarga su estancia.
+void TargetModel::anotarTraza(Entry &e, const QGeoCoordinate &pos, qint64 msecs)
+{
+    if (trailLengthOf(e) == 0)
+        return;
+    if (!e.trail.isEmpty() && e.trail.last() == pos) {
+        e.trailTimes.last().departure = std::max(e.trailTimes.last().departure, msecs);
+        return;
+    }
+    e.trail.append(pos);
+    e.trailTimes.append({ msecs, msecs });
+    podarTraza(e);
+}
+
+// Rehace la traza con los ultimos 'largo' puntos del historial (< 0 = todos).
+void TargetModel::rehacerTraza(Entry &e, int largo)
+{
+    const int n = int(e.history.size());
+    const int desde = largo > 0 ? std::max(0, n - largo) : 0;
+    e.trail.clear();
+    e.trailTimes.clear();
+    e.trail.reserve(n - desde + 1);
+    e.trailTimes.reserve(n - desde + 1);
+    for (int i = desde; i < n; ++i) {
+        e.trail.append(e.history.at(i).coordinate());
+        e.trailTimes.append({ e.history.at(i).msecs, e.history.at(i).msecs });
+    }
 }
 
 // Anota una posicion en el historial del objetivo, con su hora (la dada o, si
@@ -83,16 +116,12 @@ qint64 TargetModel::upsert(MapTarget target, const QDateTime &time)
 
     Entry &e = m_targets[target.id];
     e.target = target;
-    // La posicion inicial (o la nueva, si ya existia) abre/continua la traza.
-    if (trailLengthOf(e) != 0
-        && (e.trail.isEmpty() || e.trail.last() != target.position)) {
-        e.trail.append(target.position);
-        podarTraza(e);
-    }
     // El historial se abre con el alta (ORIGEN) y se continua si ya existia.
     // Una sola lectura del reloj para historial y ultima hora: si no, podrian
     // diferir en un ms y la estima de velocidad tomaria este mismo punto.
     const QDateTime hora = time.isValid() ? time : QDateTime::currentDateTimeUtc();
+    // La posicion inicial (o la nueva, si ya existia) abre/continua la traza.
+    anotarTraza(e, target.position, hora.toMSecsSinceEpoch());
     anotarHistoria(e, target.position, hora);
     e.lastMsecs = hora.toMSecsSinceEpoch();
 
@@ -116,11 +145,8 @@ bool TargetModel::update(qint64 id, const QGeoCoordinate &position,
     if (!std::isnan(headingDeg))
         it->target.headingDeg = headingDeg;
 
-    if (trailLengthOf(*it) != 0 && (it->trail.isEmpty() || it->trail.last() != position)) {
-        it->trail.append(position);
-        podarTraza(*it);
-    }
     const QDateTime hora = time.isValid() ? time : QDateTime::currentDateTimeUtc();
+    anotarTraza(*it, position, hora.toMSecsSinceEpoch());
     anotarHistoria(*it, position, hora);
     it->lastMsecs = hora.toMSecsSinceEpoch();
 
@@ -161,14 +187,12 @@ bool TargetModel::setHistory(qint64 id, const QVector<TargetTrackPoint> &points)
     aclararHistoria(e);
     e.lastMsecs = e.history.last().msecs;
 
-    e.trail.clear();
     const int largo = trailLengthOf(e);
     if (largo != 0) {
-        const int n = int(e.history.size());
-        const int desde = largo > 0 ? std::max(0, n - largo) : 0;
-        e.trail.reserve(n - desde);
-        for (int i = desde; i < n; ++i)
-            e.trail.append(e.history.at(i).coordinate());
+        rehacerTraza(e, largo);
+    } else {
+        e.trail.clear();
+        e.trailTimes.clear();
     }
     emitChanged();
     return true;
@@ -225,19 +249,23 @@ bool TargetModel::setTrailLength(qint64 id, std::optional<int> length)
     const int largo = trailLengthOf(e);
     if (largo == 0) {
         e.trail.clear();
+        e.trailTimes.clear();
     } else if (largo < 0 || e.trail.size() < largo) {
-        const int n = int(e.history.size());
-        const int desde = largo > 0 ? std::max(0, n - largo) : 0;
-        QVector<QGeoCoordinate> reconstruida;
-        reconstruida.reserve(n - desde + 1);
-        for (int i = desde; i < n; ++i)
-            reconstruida.append(e.history.at(i).coordinate());
+        const QVector<QGeoCoordinate> habia = e.trail;
+        const QVector<TrailTime> habiaHoras = e.trailTimes;
+        rehacerTraza(e, largo);
         // El historial puede dejar fuera la ultima posicion (a menos de la distancia
         // minima del ultimo punto anotado): la traza llega siempre hasta donde esta.
-        if (reconstruida.isEmpty() || reconstruida.last() != e.target.position)
-            reconstruida.append(e.target.position);
-        if (reconstruida.size() > e.trail.size())
-            e.trail = reconstruida;
+        if (e.trail.isEmpty() || e.trail.last() != e.target.position) {
+            e.trail.append(e.target.position);
+            e.trailTimes.append({ e.lastMsecs, e.lastMsecs });
+        } else {
+            e.trailTimes.last().departure = std::max(e.trailTimes.last().departure, e.lastMsecs);
+        }
+        if (e.trail.size() <= habia.size()) {
+            e.trail = habia;
+            e.trailTimes = habiaHoras;
+        }
         podarTraza(e);
     } else {
         podarTraza(e);
@@ -389,6 +417,32 @@ bool TargetModel::setTrailColor(qint64 id, const QColor &color)
     return true;
 }
 
+// Traza en linea o por puntos: solo cambia el dibujo.
+bool TargetModel::setTrailStyle(qint64 id, TargetTrailStyle style)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    if (it->target.trailStyle == style)
+        return true;
+    it->target.trailStyle = style;
+    emitChanged();
+    return true;
+}
+
+// Minutos sobre la traza: solo cambia el dibujo.
+bool TargetModel::setTrailMinuteMarks(qint64 id, bool on)
+{
+    auto it = m_targets.find(id);
+    if (it == m_targets.end())
+        return false;
+    if (it->target.trailMinuteMarks == on)
+        return true;
+    it->target.trailMinuteMarks = on;
+    emitChanged();
+    return true;
+}
+
 // Fija (o reemplaza) un atributo libre de un objetivo. Es la via para colgar
 // datos de dominio (AIS, ADS-B, telemetria...) sin que el modelo los interprete;
 // quedan guardados dentro del MapTarget. false si el id no existe.
@@ -438,6 +492,7 @@ void TargetModel::clearTrail(qint64 id)
         return;
     it->trail.clear();
     it->trail.append(it->target.position);
+    it->trailTimes = { { it->lastMsecs, it->lastMsecs } };
     emitChanged();
 }
 

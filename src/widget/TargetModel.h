@@ -47,9 +47,17 @@ public:
         }
     };
 
+    //! Cuando llego el objetivo a un punto de su traza y hasta cuando se le vio en el (si se queda
+    //! quieto, las dos horas difieren: el tramo siguiente empieza en la segunda). Ms UTC.
+    struct TrailTime {
+        qint64 arrival = 0;
+        qint64 departure = 0;
+    };
+
     struct Entry {
         MapTarget target;
         QVector<QGeoCoordinate> trail;     //!< Traza corta que se DIBUJA (acotada)
+        QVector<TrailTime> trailTimes;     //!< Hora de cada punto de \a trail (mismo tamano)
         QVector<HistoryPoint> history;     //!< Historial completo desde el origen
         qint64 lastMsecs = 0;              //!< Hora de la ultima posicion (ms, UTC)
     };
@@ -161,6 +169,10 @@ public:
     bool setColor(qint64 id, const QColor &color);
     //! Color propio de la traza (invalido = el del simbolo). false si no existe.
     bool setTrailColor(qint64 id, const QColor &color);
+    //! Traza en linea o por puntos. false si no existe.
+    bool setTrailStyle(qint64 id, TargetTrailStyle style);
+    //! Minutos sobre la traza. false si no existe.
+    bool setTrailMinuteMarks(qint64 id, bool on);
 
     //! Fija (o reemplaza) un atributo libre del objetivo. Via para colgar datos
     //! de dominio en caliente (AIS, ADS-B, telemetria) sin que el modelo los
@@ -236,6 +248,8 @@ private:
     int m_lote = 0;
     bool m_cambioEnLote = false;
     void podarTraza(Entry &e);
+    void anotarTraza(Entry &e, const QGeoCoordinate &pos, qint64 msecs);
+    static void rehacerTraza(Entry &e, int largo);
     //! Longitud de traza de una entrada: la propia o la global.
     int trailLengthOf(const Entry &e) const
     {
